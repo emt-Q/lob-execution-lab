@@ -8,7 +8,9 @@ side sign s = +1 buy, -1 sell.
   implementation shortfall (bps) =
       s * (fill_vwap - arrival_mid) / arrival_mid * 1e4        positive = cost
   net cost (USD) = s * (fill_notional - arrival_mid*qty) + fees
-  net PnL vs arrival = -net cost
+  net cost (bps) = net cost (USD) / (arrival_mid * qty) * 1e4
+                 = implementation shortfall (bps) + fees (bps of arrival notional)
+  net PnL vs arrival = -net cost        (USD or bps; always after fees)
 """
 from __future__ import annotations
 
@@ -81,6 +83,8 @@ def parent_ledger(parents: dict[int, ParentOrder], fills: list[Fill],
             if qty > 0 else np.nan
         net_usd = p.side.sign * (notional - p.arrival_mid * qty) + fees \
             if qty > 0 else np.nan
+        net_cost_bps = net_usd / (p.arrival_mid * qty) * 1e4 \
+            if qty > 0 else np.nan
 
         # inventory schedule deviation on the event grid
         grid = np.arange(p.start_seq, p.deadline_seq + 1)
@@ -97,8 +101,12 @@ def parent_ledger(parents: dict[int, ParentOrder], fills: list[Fill],
         rows.append({
             "parent_id": pid, "side": p.side.value, "qty": qty,
             "vwap": vwap, "arrival_mid": p.arrival_mid,
-            "is_bps": is_bps, "fees_bps": fees / notional * 1e4 if notional else 0,
+            # NaN (not 0) for unfilled parents, consistent with is_bps, so the
+            # strategy-level means average over the same filled parents
+            "is_bps": is_bps,
+            "fees_bps": fees / notional * 1e4 if notional else np.nan,
             "net_cost_usd": net_usd,
+            "net_cost_bps": net_cost_bps,
             "maker_qty": sum(f.qty for f in fs if f.maker),
             "taker_qty": sum(f.qty for f in fs if not f.maker),
             "deadline_qty": sum(f.qty for f in fs if f.is_deadline_liquidation),
@@ -132,7 +140,7 @@ def summarize(strategy: str, latency_ms: int,
 
     out = {
         "strategy": strategy,
-        "latency_ms": latency,
+        "latency_ms": latency_ms,
         "fill_probability": fill_prob,
         "ttf_ms_median": float(np.median(ttf)) if len(ttf) else np.nan,
         "ttf_ms_mean": float(np.mean(ttf)) if len(ttf) else np.nan,
@@ -141,7 +149,8 @@ def summarize(strategy: str, latency_ms: int,
         "timeout_qty_fraction": pl.timeout_qty.sum() / total_qty if total_qty else np.nan,
         "implementation_shortfall_bps": pl.is_bps.mean() if len(pl) else np.nan,
         "fees_bps": pl.fees_bps.mean() if len(pl) else np.nan,
-        "net_pnl_bps": -pl.is_bps.mean() if len(pl) else np.nan,
+        # after fees, in the same units as net_pnl_usd_per_parent
+        "net_pnl_bps": -pl.net_cost_bps.mean() if len(pl) else np.nan,
         "net_pnl_usd_per_parent": -pl.net_cost_usd.mean() if len(pl) else np.nan,
         "inventory_dev": pl.inventory_dev.mean() if len(pl) else np.nan,
         "inventory_max": pl.inventory_max.mean() if len(pl) else np.nan,

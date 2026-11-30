@@ -16,7 +16,7 @@ RAW_DIR = DATA_DIR / "raw"
 PROCESSED_DIR = DATA_DIR / "processed"
 RESULTS_DIR = ROOT / "results"
 REPORTS_DIR = ROOT / "reports"
-FIGURES_DIR = REPORTS / "figures"
+FIGURES_DIR = REPORTS_DIR / "figures"
 for d in (RAW_DIR, PROCESSED_DIR, RESULTS_DIR, FIGURES_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
@@ -27,10 +27,10 @@ SYMBOL = os.getenv("SYMBOL", "BTCUSDT")
 TICK_SIZE = 0.01          # BTCUSDT tick = 1 cent
 LOT_SIZE = 0.00001        # BTCUSDT base lot
 
-# Binance spot standard fees (VIP 0). Maker/taker are equal at 10 bps on the
-# base tier; the values can be overridden for BNB discount or other venues.
-MAKER_FEE_BPS = float(os.getenv("MAKER_FEE_BPS", 1.0))
-TAKER_FEE_BPS = float(os.getenv("TAKER_FEE_BPS", 1.0))
+# Binance spot standard fees (VIP 0): maker = taker = 0.1% = 10 bps. Override
+# via env vars for a BNB discount, a higher VIP tier or another venue.
+MAKER_FEE_BPS = float(os.getenv("MAKER_FEE_BPS", 10.0))
+TAKER_FEE_BPS = float(os.getenv("TAKER_FEE_BPS", 10.0))
 
 # ---------------------------------------------------------------------------
 # Endpoints. api.binance.com geo-blocks some regions (HTTP 451); the public
