@@ -59,8 +59,8 @@ class MidPredictor:
         for h in config.HORIZONS:
             yc = df[f"c{h}"].to_numpy()
             yr = df[f"y{h}"].to_numpy()
-            # last h rows have no label
-            fit_idx = np.arange(self.split)
+            # fit on book updates whose label window ends inside the train part
+            fit_idx = self.label_rows(h, 0, self.split)
             clf = LogisticRegression(max_iter=500,
                                      class_weight="balanced").fit(
                 Xs[fit_idx], yc[fit_idx])
@@ -70,6 +70,15 @@ class MidPredictor:
             self.models[h] = HorizonModel(h, clf, ridge, self.scaler, prior,
                                           classes, signal_mix)
             self._e_move[h] = ridge.predict(Xs)
+
+    def label_rows(self, h: int, lo: int, hi: int) -> np.ndarray:
+        """Depth-update rows in [lo, hi) whose h-update label ends before hi."""
+        didx = self.store.depth_idx
+        rows = didx[(didx >= lo) & (didx < hi)]
+        k = np.searchsorted(didx, rows, side="right") + h - 1
+        ok = k < len(didx)
+        rows, k = rows[ok], k[ok]
+        return rows[didx[k] < hi]
 
     # -- inference ---------------------------------------------------------
     def _x(self, seq: int) -> np.ndarray:
@@ -96,11 +105,10 @@ class MidPredictor:
     def evaluation(self) -> pd.DataFrame:
         rows = []
         df = self.store.df
-        test_idx = np.arange(self.split, self.n)
         for h in config.HORIZONS:
             m = self.models[h]
             Xs = m.scaler.transform(df[FEATURE_COLS].to_numpy(dtype=float))
-            idx = test_idx[test_idx < self.n - h]
+            idx = self.label_rows(h, self.split, self.n)
             p_raw = m.clf.predict_proba(Xs[idx])
             if self.signal_mix > 0:
                 p = (1 - self.signal_mix) * p_raw + self.signal_mix * m.prior

@@ -3,7 +3,7 @@
 Sign conventions
 ----------------
 side sign s = +1 buy, -1 sell.
-  markout_h  = s * (mid_{seq+h} - fill_px) / tick     positive = FAVORABLE
+  markout_h  = s * (mid after h book updates - fill_px) / tick   + = FAVORABLE
   adverse selection AS_h = -markout                  positive = adverse
   implementation shortfall (bps) =
       s * (fill_vwap - arrival_mid) / arrival_mid * 1e4        positive = cost
@@ -29,14 +29,11 @@ from features.features import FeatureStore
 # ---------------------------------------------------------------------------
 def attach_markouts(fills: list[Fill], store: FeatureStore,
                     horizons=config.HORIZONS) -> None:
-    df = store.df
-    n = len(df)
-    mids = df["mid"].to_numpy()
+    """Side-adjusted markouts h *book updates* after each fill."""
     for f in fills:
         for h in horizons:
-            j = min(f.seq + h, n - 1)
-            m_fut = mids[j]
-            if m_fut is None or np.isnan(m_fut):
+            m_fut = store.mid_after_updates(f.seq, h)
+            if np.isnan(m_fut):
                 continue
             mk_ticks = f.side.sign * (m_fut - f.price) / store.tick
             mk_bps = f.side.sign * (m_fut - f.price) / f.price * 1e4
