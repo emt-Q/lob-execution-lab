@@ -1,28 +1,40 @@
 # LOB Execution Lab — Limit vs Take, Latency & Adverse Selection
 
-A research-grade execution backtest on Binance public L2 data. The project
-reconstructs a tick-by-tick limit order book, simulates **FIFO queue
-positions with partial fills, cancellations, latency and quote replacement**,
-predicts short-horizon mid-price moves from order-flow signals, and compares
-four execution strategies across a latency ladder.
+A research-grade execution backtest built for Binance public L2 data
+(`BTCUSDT`). The project reconstructs a tick-by-tick limit order book,
+simulates **FIFO queue positions with partial fills, cancellations, latency
+and quote replacement**, predicts short-horizon mid-price moves from
+order-flow signals, and compares four execution strategies across a latency
+ladder.
+
+> **Data used for the results below:** a deterministic synthetic L2 stream
+> (`data/synthetic.py`) that emits the exact Binance event schema. The live
+> recorder and book reconstruction are included, and re-running on recorded
+> Binance data is one command (see Quick start), but no live-data results are
+> reported here.
 
 > The point of this project is **not** a high Sharpe ratio. It is to answer:
 >
 > 1. **Under what conditions is posting a limit order better than taking?**
-> 2. **How much prediction accuracy is required to offset queueing and
+> 2. **How much signal strength is required to offset queueing and
 >    latency?**
 > 3. **Why does an order-flow signal that looks like alpha die once fill
 >    selectivity (the winner's curse) is accounted for?**
 
 ## Headline results
 
-At zero latency, the selective/signal strategies already beat immediate
-taking: **adaptive_signal** has a 20-tick markout of **+0.20 ticks** and
-**−0.009 bps** implementation shortfall, vs **−1.25 ticks / +0.001 bps** for
-market take. But the passive edge is fragile — by 100 ms the join-best 20-tick
-markout deteriorates from −1.39 to **−2.91 ticks**, *worse than taking*.
-Numbers are on the deterministic synthetic stream (see Findings for how they
-were produced); live Binance data is a drop-in replacement.
+At zero latency, the selective/signal strategies beat immediate taking:
+**adaptive_signal** has a 20-tick markout of **+0.20 ticks** and **−0.009 bps**
+implementation shortfall, vs **−1.25 ticks / +0.001 bps** for market take
+(paired over 200 parent orders, t = 7.3). But the passive edge is fragile — by
+100 ms the join-best 20-tick markout deteriorates from −1.39 to **−2.91
+ticks**, *worse than taking*, and no strategy's shortfall advantage over
+taking is statistically distinguishable from zero any more (|t| ≤ 1.7).
+
+**Scale check:** on a 1-cent `BTCUSDT` tick these gaps are at most ~0.01 bps,
+three orders of magnitude below the 10 bps Binance VIP-0 fee, so every
+strategy nets ≈ **−10 bps** vs arrival after fees. The findings are about
+*relative* execution quality and its mechanics, not a profitable strategy.
 
 ## Quick start
 
@@ -34,7 +46,7 @@ python run_all.py
 
 # ...or record live Binance L2 data first (30 min), then run on it:
 python data/binance_client.py --minutes 30
-python run_all --raw data/raw/btcusdt_live.jsonl
+python run_all.py --raw data/raw/btcusdt_live.jsonl
 
 # tests
 python -m pytest tests/ -q
@@ -142,10 +154,13 @@ Per market event we compute:
 
 Labels are the signed future mid move at horizons **h = 1, 5, 20 events**
 (continuous, in ticks) and a direction class (down / flat / up, with a small
-deadband). Models are fit **walk-forward** (train on the first half, test on
-the second): multinomial logistic regression for direction plus ridge
-regression for expected signed magnitude `E[Δmid]`. No future information
-crosses a decision point.
+deadband). Validation is a **single chronological out-of-sample split**:
+models are fit once on the first half of events, and every reported metric and
+every backtest decision uses only the second half (no refitting, no
+shuffling). Per horizon we fit a multinomial logistic regression for
+direction (reported as a diagnostic) plus a ridge regression for the expected
+signed move `E[Δmid]`, which is the forecast the adaptive strategy acts on.
+No future information crosses a decision point.
 
 ### 5. Strategies
 
@@ -177,40 +192,49 @@ arrival so decision races can never overfill a parent.
 * **implementation shortfall** — signed fill VWAP vs the parent's arrival
   mid, in bps;
 * **inventory** — mean/max deviation from the parent's schedule;
-* **net PnL after fees** — negative shortfall net of maker/taker fees;
+* **net PnL after fees** — −(implementation shortfall + maker/taker fees), in
+  bps of arrival notional and in USD per parent;
+* **paired advantage vs taking** — per-parent shortfall of `market_take` minus
+  the strategy's, averaged over the shared schedule, with its t-statistic;
 * **latency sensitivity** — every metric on the 0/10/50/100 ms ladder.
 
 ## Findings
 
 All numbers below come from the deterministic synthetic stream
-(`SYNTH_SEED=7`, 90k depth events / 33k trades); 13 unit/integration tests
-pass and every strategy × latency run uses the *same* 200-parent schedule, so
+(`SYNTH_SEED=7`, 90k depth events / 33k trades) and are written by
+`python run_all.py` straight into `results/*.csv`; 14 unit/integration tests
+pass. Every strategy × latency run uses the *same* 200-parent schedule, so
 comparisons are paired. Markouts are side-adjusted (positive = favorable);
-implementation shortfall (IS) is fill VWAP vs the parent's arrival mid.
+implementation shortfall (IS) is fill VWAP vs the parent's arrival mid. Fees
+are Binance VIP-0 (maker = taker = 10 bps).
 
 ### Zero-latency scoreboard
 
-| strategy | resting fill prob | median TTF (ms) | mk1 | mk5 | mk20 | IS (bps) | net PnL (bps) |
-|---|---|---|---|---|---|---|---|
-| market_take      | — | — | −0.74 | −0.88 | −1.25 | +0.001 | −0.001 |
-| join_best        | 0.049 | 502 | −0.36 | −0.67 | −1.39 | −0.003 | +0.003 |
-| improve_one_tick | 0.032 | 0   | −0.52 | −0.52 | −0.29 | −0.008 | +0.008 |
-| adaptive_signal  | 0.053 | 477 | −0.46 | −0.33 | **+0.20** | **−0.009** | **+0.009** |
+| strategy | resting fill prob | median TTF (ms) | mk1 | mk5 | mk20 | IS (bps) | IS adv. vs take (t) | net PnL after fees (bps) |
+|---|---|---|---|---|---|---|---|---|
+| market_take      | — | — | −0.74 | −0.88 | −1.25 | +0.001 | — | −10.001 |
+| join_best        | 0.049 | 502 | −0.36 | −0.67 | −1.39 | −0.003 | +0.004 (1.1) | −9.997 |
+| improve_one_tick | 0.032 | 0   | −0.52 | −0.52 | −0.29 | −0.008 | +0.008 (6.8) | −9.992 |
+| adaptive_signal  | 0.053 | 477 | −0.46 | −0.33 | **+0.20** | **−0.009** | **+0.010 (7.3)** | **−9.991** |
 
-The signal itself is modest and realistic: walk-forward expected-move vs
-realized correlations are **0.31 / 0.41 / 0.37** at h = 1/5/20, with
-directional accuracy **0.56 / 0.52 / 0.47**.
+The signal itself is modest and realistic. Out of sample, the ridge
+expected-move forecast correlates **0.31 / 0.41 / 0.37** with realized moves at
+h = 1/5/20 and gets the sign of non-flat moves right **72% / 68% / 64%** of the
+time. (The direction classifier, a diagnostic the strategies do not use,
+scores 0.56 / 0.52 / 0.47 directional accuracy.)
 
 ### Q1. When is posting better than taking?
 
 Posting earns the half-spread but only fills in selected states, so it wins
 conditionally, not on average:
 
-* **Join best** beats taking at the 1-tick horizon (mk1 −0.36 vs −0.74) and on
-  IS (−0.003 vs +0.001 bps) — when it fills, it fills cheaply. Its advantage
-  is largest when **queue imbalance is high** (posting advantage +0.012 bps in
-  the top QI third vs **−0.004 bps in the low-QI third**): a thick book on our
-  side means the level is unlikely to be swept against us.
+* **Join best** beats taking at the 1-tick horizon (mk1 −0.36 vs −0.74), and
+  its average IS is lower (−0.003 vs +0.001 bps), but that IS gap is *not*
+  significant across the 200 parents (t = 1.1). Its advantage is largest when
+  **queue imbalance is high** (posting advantage +0.012 bps in the top QI
+  third vs **−0.004 bps in the low-QI third**): a thick book on our side means
+  the level is unlikely to be swept against us. (Each bucket holds ~67
+  parents, so read bucket gaps as directional, not precise.)
 * Naive joining **loses in low-QI and low-OFI states** — the same resting
   order that is cheap to fill is the one most likely to be adversely selected.
 * The **adaptive** strategy's advantage over taking grows with realized
@@ -224,25 +248,39 @@ conditionally, not on average:
 **Bottom line:** post when the book is balanced/thick on your side, volatility
 is moderate, and the signal does not point against you; take otherwise.
 
-### Q2. How much accuracy offsets queueing and latency?
+### Q2. How much signal offsets queueing and latency?
 
-From the signal-strength sweep of the adaptive strategy:
+The adaptive strategy acts on the ridge forecast `E[Δmid]`. The sweep scales
+that forecast by **signal strength** `s = 1 − signal_mix` (s = 1 is the full
+model, s = 0 switches the signal off). Shrinking does not change the
+forecast's sign, so this sweep varies *conviction*, not directional accuracy.
+IS in bps (negative = better than arrival; `market_take` shown for reference):
 
-* At **0–10 ms**, even the uninformative baseline (≈0.52 directional accuracy)
-  has non-positive IS — queueing alone does not cost you if you are fast and
-  follow an inventory schedule.
-* At **100 ms**, IS crosses from favorable to costly between 0.57 and 0.61
-  directional accuracy at the 5-tick horizon — i.e. you need roughly
-  **≈60% directional accuracy to overcome 100 ms** of round-trip delay.
-* The marginal value of accuracy is steep near the latency edge but flat once
-  you are fast: going from 0.52 → 0.68 accuracy improves 0 ms IS only modestly,
-  while the same move at 100 ms is the difference between profit and loss.
-  (At `signal_mix=1` the classifier becomes overconfident and accuracy falls
-  back — an overfit signal is worse than a calibrated weaker one.)
+| signal strength | 0 ms | 10 ms | 50 ms | 100 ms |
+|---|---|---|---|---|
+| 1.00 (full model) | −0.0090 | −0.0073 | −0.0041 | **−0.0012** |
+| 0.80 | −0.0100 | −0.0077 | −0.0037 | −0.0014 |
+| 0.65 | −0.0103 | −0.0082 | −0.0034 | −0.0004 |
+| 0.50 | −0.0105 | −0.0078 | −0.0029 | +0.0005 |
+| 0.35 | −0.0099 | −0.0071 | −0.0025 | +0.0014 |
+| 0.20 | −0.0078 | −0.0056 | −0.0017 | +0.0014 |
+| 0.00 (no signal) | −0.0076 | −0.0054 | −0.0016 | +0.0015 |
+| *market_take* | *+0.0007* | *+0.0007* | *+0.0007* | *+0.0004* |
 
-**Bottom line:** prediction accuracy and latency are substitutes on a steep
-curve — shave latency first; buy prediction only to clear the breakeven at the
-latency you cannot avoid.
+* At **0–10 ms**, the signal barely matters: even with no signal (s = 0) the
+  adaptive posting/inventory logic beats taking, and the best IS is at
+  intermediate strength rather than full strength.
+* At **100 ms**, the signal is what keeps the strategy ahead of taking: it
+  beats `market_take` only with **at least ~65% of the full forecast
+  strength**; at half strength or less it is no better than simply crossing
+  the spread.
+* Even at full strength the 100 ms advantage over taking (+0.002 bps) is not
+  statistically significant over 200 parents (t = 1.5), and all of these
+  differences are tiny next to the 10 bps fee.
+
+**Bottom line:** latency and signal strength are substitutes — when you are
+fast, queue mechanics carry the edge; when you are slow, you need most of a
+real forecast just to tie with taking. Shave latency first.
 
 ### Q3. Why does apparent alpha die after fill selectivity?
 
@@ -266,8 +304,9 @@ favorable 5-tick edge, in ticks):
   resting order.
 * Conditioning on a fill therefore inverts the population: the monotonic
   0.11 → 1.20 alpha collapses to a **flat ≈0.34–0.60 ticks with no relation to
-  signal strength**. After the ~1 bps fee and the residual adverse drift, that
-  apparent edge is not capturable as a passive maker.
+  signal strength**. Against a 10 bps fee (thousands of 1-cent ticks) and the
+  residual adverse drift, that sub-tick edge is not capturable as a passive
+  maker.
 
 **Bottom line:** "the signal predicts the mid" and "the signal predicts the mid
 *conditional on my resting order being filled*" are different statements. The
@@ -301,7 +340,7 @@ data/synthetic.py         deterministic LOB event generator, same schema
 data/loader.py            JSONL -> typed, time-ordered events
 core/orderbook.py         L2 book + Binance reconstruction validator
 features/features.py      OFI, QI, microprice, trade flow, vol, labels
-model/predictor.py        walk-forward logistic + ridge models
+model/predictor.py        logistic + ridge models, chronological split
 execution/queue_model.py  FIFO blocks, partial fills, pro-rata cancels
 execution/strategies.py   the four strategies
 execution/backtester.py   event-driven engine with latency semantics
@@ -320,8 +359,11 @@ tests/                    unit + integration tests
   rule. A production matcher needs order-level (L3) data.
 * Latency is modeled as a fixed symmetric one-way delay; real latency is
   jittery and venue/co-location dependent.
-* Fees use Binance spot VIP-0 rates (maker = taker = 1 bps default); change
-  them in `config.py`. Slippage from walking multiple levels is modeled from
-  the reconstructed depth.
+* Fees use Binance spot VIP-0 rates (maker = taker = 10 bps); override with
+  the `MAKER_FEE_BPS` / `TAKER_FEE_BPS` environment variables. Slippage from
+  walking multiple levels is modeled from the reconstructed depth.
+* All results come from one synthetic seed and one 200-parent schedule.
+  Paired t-statistics are reported, but robustness across seeds and on
+  recorded Binance data has not been run yet.
 * Signals are deliberately simple linear models; the goal is execution
   mechanics and their interaction with selectivity, not alpha maximization.

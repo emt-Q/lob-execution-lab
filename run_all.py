@@ -1,7 +1,7 @@
 """End-to-end pipeline on deterministic synthetic L2 data.
 
-Steps: generate data -> build features -> train walk-forward models ->
-run strategy x latency sweep -> accuracy / condition / alpha experiments ->
+Steps: generate data -> build features -> fit models (chronological split) ->
+run strategy x latency sweep -> signal-strength / condition / alpha experiments ->
 metrics CSVs + figures.
 
 Live Binance data: `python data/binance_client.py --minutes 30`, then
@@ -47,7 +47,7 @@ def main(raw_path: str | None = None) -> None:
 
     print("\nRunning strategy x latency sweep ...")
     summary, ledgers = run_main_sweep(events, store, schedule, predictor)
-    print("Running prediction-accuracy sweep ...")
+    print("Running signal-strength sweep ...")
     acc_sweep = run_accuracy_sweep(events, store, schedule, predictor)
     print("Running condition + alpha-decay analyses ...")
     cond, cond_buckets = run_condition_analysis(ledgers, store)

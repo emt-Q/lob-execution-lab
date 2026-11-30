@@ -3,6 +3,7 @@
 Produces under results/ and reports/figures/:
   summary.csv                 strategy x latency metrics
   accuracy_sweep.csv          adaptive performance vs signal strength
+                              (1 - signal_mix)
   condition_analysis.csv      posting-vs-taking advantage by market condition
   alpha_decay.csv             apparent vs fill-conditioned signal alpha
   fill_ledger_*.parquet/csv   per-fill and per-parent ledgers (L=0)
@@ -57,29 +58,64 @@ def run_main_sweep(events, store: FeatureStore_like, schedule, predictor):
             rows.append(summarize(name, latency, bt.parents, bt.fills,
                                   bt.orders, store))
             ledgers[(name, latency)] = bt
-    return pd.DataFrame(rows), ledgers
+    summary = pd.DataFrame(rows)
+    adv = _paired_advantage_vs_take(ledgers, store)
+    return summary.merge(adv, on=["strategy", "latency_ms"], how="left"), ledgers
+
+
+def _paired_advantage_vs_take(ledgers, store) -> pd.DataFrame:
+    """Per-parent paired IS advantage over market_take, with a t-statistic.
+
+    Every strategy runs the same parent schedule, so differences are paired;
+    the t-stat tells whether a sub-basis-point gap is distinguishable from
+    noise across the parents.
+    """
+    rows = []
+    for latency in config.LATENCIES_MS:
+        take = parent_ledger(ledgers[("market_take", latency)].parents,
+                             ledgers[("market_take", latency)].fills, store)
+        for name in STRATEGIES:
+            if name == "market_take":
+                continue
+            bt = ledgers[(name, latency)]
+            pl = parent_ledger(bt.parents, bt.fills, store)
+            m = pl.merge(take[["parent_id", "is_bps"]], on="parent_id",
+                         suffixes=("", "_take"))
+            d = (m.is_bps_take - m.is_bps).dropna()
+            se = d.std(ddof=1) / np.sqrt(len(d)) if len(d) > 1 else np.nan
+            rows.append({"strategy": name, "latency_ms": latency,
+                         "is_advantage_vs_take_bps": d.mean(),
+                         "is_advantage_vs_take_t": d.mean() / se
+                         if se and se > 0 else np.nan})
+    return pd.DataFrame(rows)
 
 
 # ---------------------------------------------------------------------------
-# prediction accuracy sweep (adaptive strategy)
+# signal-strength sweep (adaptive strategy)
 # ---------------------------------------------------------------------------
 def run_accuracy_sweep(events, store, schedule, predictor):
+    """Adaptive strategy vs signal strength = 1 - signal_mix.
+
+    The adaptive strategy acts only on the ridge expected-move forecast, which
+    `signal_mix` scales by (1 - signal_mix). The forecast's sign (and hence
+    its directional accuracy) is unchanged until the signal is switched off,
+    so the x-axis of this sweep is signal strength / conviction, not accuracy.
+    The classifier's accuracy is not an input to the strategy and is not used
+    here.
+    """
     rows = []
     for mix in SIGNAL_GRID:
         _set_mix(predictor, mix)
         ev = predictor.evaluation()
-        acc = float(ev.loc[ev.horizon == config.PRIMARY_HORIZON,
-                           "directional_accuracy"].iloc[0])
-        acc3 = float(ev.loc[ev.horizon == config.PRIMARY_HORIZON,
-                            "balanced_accuracy"].iloc[0])
+        prim = ev.loc[ev.horizon == config.PRIMARY_HORIZON].iloc[0]
         for latency in config.LATENCIES_MS:
             bt = _run_one(events, predictor, "adaptive_signal", latency,
                           schedule, store)
             s = summarize("adaptive_signal", latency, bt.parents, bt.fills,
                           bt.orders, store)
             s["signal_mix"] = mix
-            s["model_directional_accuracy"] = acc
-            s["model_balanced_accuracy"] = acc3
+            s["signal_strength"] = 1.0 - mix
+            s["forecast_sign_accuracy"] = float(prim["forecast_sign_accuracy"])
             rows.append(s)
     _set_mix(predictor, 0.0)
     return pd.DataFrame(rows)
@@ -244,21 +280,24 @@ def make_figures(summary, acc_sweep, cond_buckets, alpha_decay):
     ax.legend(fontsize=8); ax.grid(alpha=.3, axis="y")
     _save(fig, "fig2_markout_term_structure.png")
 
-    # 3. accuracy breakeven
+    # 3. signal-strength breakeven (before fees: fees are identical across
+    #    strategies at maker = taker rates and would only shift every line)
     fig, ax = plt.subplots(figsize=(8.5, 5))
     for L, g in acc_sweep.groupby("latency_ms"):
-        g = g.sort_values("model_directional_accuracy")
-        ax.plot(g.model_directional_accuracy, -g.implementation_shortfall_bps,
-                marker="o", label=f"adaptive {L}ms")
-    for L, g in summary[summary.strategy == "market_take"].groupby("latency_ms"):
-        ax.axhline(-g.implementation_shortfall_bps.iloc[0], ls="--", lw=1,
-                   color="#d1495b")
+        g = g.sort_values("signal_strength")
+        line, = ax.plot(g.signal_strength, -g.implementation_shortfall_bps,
+                        marker="o", label=f"adaptive {L}ms")
+        take = summary[(summary.strategy == "market_take")
+                       & (summary.latency_ms == L)]
+        if len(take):
+            ax.axhline(-take.implementation_shortfall_bps.iloc[0], ls="--",
+                       lw=1, color=line.get_color())
     ax.axhline(0, color="k", lw=.8)
-    ax.set_xlabel("model directional accuracy at 5-tick horizon")
-    ax.set_ylabel("net PnL vs arrival (bps)")
-    ax.set_title("Prediction accuracy needed to offset queue + latency")
+    ax.set_xlabel("signal strength (1 - signal_mix; 1 = full ridge forecast)")
+    ax.set_ylabel("-implementation shortfall (bps, before fees)")
+    ax.set_title("Signal strength needed to beat taking (dashed) at each latency")
     ax.legend(fontsize=8); ax.grid(alpha=.3)
-    _save(fig, "fig3_accuracy_breakeven.png")
+    _save(fig, "fig3_signal_strength_breakeven.png")
 
     # 4. conditions
     fig, axes = plt.subplots(1, 4, figsize=(15, 4.2), sharey=True)
