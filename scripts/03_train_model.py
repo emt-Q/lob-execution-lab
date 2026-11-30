@@ -1,4 +1,4 @@
-"""Step 3: train walk-forward models and print out-of-sample evaluation."""
+"""Step 3: fit models on the first half and print out-of-sample evaluation."""
 from __future__ import annotations
 
 import sys

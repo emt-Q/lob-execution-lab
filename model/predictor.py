@@ -1,13 +1,21 @@
-"""Walk-forward models for 1/5/20-event mid-price movement.
+"""Out-of-sample models for 1/5/20-event mid-price movement.
+
+Validation is a single chronological split: models are fit on the first
+`train_frac` of events and every reported metric and backtest decision uses
+the later, untouched part (no refitting, no shuffling).
 
 Per horizon we fit:
-  * multinomial logistic regression on the direction class c_h (down/flat/up);
-  * ridge regression on the continuous signed move y_h (ticks), giving an
-    expected-magnitude estimate E[delta mid] for execution decisions.
+  * multinomial logistic regression on the direction class c_h (down/flat/up),
+    reported as a diagnostic;
+  * ridge regression on the continuous signed move y_h (ticks), giving the
+    expected-move estimate E[delta mid] that the adaptive strategy acts on.
 
-`signal_mix` in [0,1] blends predictions toward the unconditional prior,
-emulating weaker alpha; it drives the prediction-accuracy sweep that answers
-"how much accuracy is needed to offset queueing and latency".
+`signal_mix` in [0,1] shrinks predictions toward the unconditional prior:
+class probabilities are blended with the prior and the ridge forecast is
+scaled by (1 - signal_mix). Signal strength = 1 - signal_mix; it drives the
+signal-strength sweep that answers "how much signal is needed to offset
+queueing and latency". Note that shrinking leaves the *sign* of the ridge
+forecast unchanged, so the sweep varies conviction, not directional accuracy.
 """
 from __future__ import annotations
 
@@ -104,6 +112,8 @@ class MidPredictor:
             e_move = m.ridge.predict(Xs[idx]) * (1 - self.signal_mix)
             # directional accuracy excluding flat
             directional = yc != 0
+            # sign hit rate of the ridge forecast the strategy actually uses
+            moved = (yr != 0) & (e_move != 0)
             rows.append({
                 "horizon": h,
                 "accuracy": accuracy_score(yc, pred),
@@ -112,7 +122,11 @@ class MidPredictor:
                     accuracy_score(yc[directional], pred[directional])
                     if directional.any() else np.nan,
                 "log_loss": log_loss(yc, p, labels=m.classes),
-                "move_corr": np.corrcoef(e_move, yr)[0, 1],
+                "move_corr": np.corrcoef(e_move, yr)[0, 1]
+                if np.std(e_move) > 0 else np.nan,
+                "forecast_sign_accuracy":
+                    float(np.mean(np.sign(e_move[moved]) == np.sign(yr[moved])))
+                    if moved.any() else np.nan,
                 "signal_mix": self.signal_mix,
             })
         return pd.DataFrame(rows)

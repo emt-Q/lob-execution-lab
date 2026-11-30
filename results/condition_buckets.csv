@@ -17,14 +17,14 @@ qi_b_bin,high,join_best,0.01181856171360169,66
 rv_b_bin,low,adaptive_signal,0.0017976184316486348,66
 rv_b_bin,mid,adaptive_signal,0.009429776148638616,67
 rv_b_bin,high,adaptive_signal,0.017744881999309788,67
-rv_b_bin,low,improve_one_tick,0.0032012529410135596,67
+rv_b_bin,low,improve_one_tick,0.0032012529014135596,67
 rv_b_bin,mid,improve_one_tick,0.008254820349204252,66
 rv_b_bin,high,improve_one_tick,0.013551726004100675,67
 rv_b_bin,low,join_best,-0.00128412198303496,67
 rv_b_bin,mid,join_best,0.006746351503101597,67
 rv_b_bin,high,join_best,0.005714843587712971,66
 ofi_b_bin,low,adaptive_signal,0.016755134437973242,66
-ofi_b_bin,mid,adaptive_signal,0.006297261486386308,67
+ofi_b_bin,mid,adaptive_signal,0.006297261405376308,67
 ofi_b_bin,high,adaptive_signal,0.0061431272438045685,67
 ofi_b_bin,low,improve_one_tick,0.011839323654461395,67
 ofi_b_bin,mid,improve_one_tick,0.0049969053459251005,66
