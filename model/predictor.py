@@ -56,6 +56,7 @@ class MidPredictor:
         Xs = self.scaler.transform(X)
         self.models: dict[int, HorizonModel] = {}
         self._e_move: dict[int, np.ndarray] = {}
+        self._e_scale: dict[int, float] = {}
         for h in config.HORIZONS:
             yc = df[f"c{h}"].to_numpy()
             yr = df[f"y{h}"].to_numpy()
@@ -70,6 +71,11 @@ class MidPredictor:
             self.models[h] = HorizonModel(h, clf, ridge, self.scaler, prior,
                                           classes, signal_mix)
             self._e_move[h] = ridge.predict(Xs)
+            # typical forecast size on the training rows, so strategies can
+            # threshold in standard deviations instead of raw ticks (a BTCUSDT
+            # tick is $0.01, so raw forecasts there are tens of ticks)
+            sd = float(np.std(self._e_move[h][fit_idx]))
+            self._e_scale[h] = sd if sd > 0 else 1.0
 
     def label_rows(self, h: int, lo: int, hi: int) -> np.ndarray:
         """Depth-update rows in [lo, hi) whose h-update label ends before hi."""
@@ -96,6 +102,10 @@ class MidPredictor:
         """Expected signed mid move in ticks."""
         seq = min(max(seq, 0), self.n - 1)
         return float(self._e_move[horizon][seq]) * (1 - self.signal_mix)
+
+    def expected_move_z(self, seq: int, horizon: int) -> float:
+        """Expected move in standard deviations of the training forecast."""
+        return self.expected_move(seq, horizon) / self._e_scale[horizon]
 
     def direction(self, seq: int, horizon: int) -> int:
         p = self.probs(seq, horizon)
