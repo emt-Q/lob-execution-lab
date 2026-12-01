@@ -47,6 +47,7 @@ python run_all.py
 # ...or record live Binance L2 data first (30 min), then run on it:
 python data/binance_client.py --minutes 30          # writes data/raw/live/<segment>.jsonl
 python run_all.py --raw data/raw/live/<segment>.jsonl
+python scripts/06_live_study.py                      # every segment, pooled
 
 # tests
 python -m pytest tests/ -q
