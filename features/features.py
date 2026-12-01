@@ -11,9 +11,16 @@ Features (per market event, book-time index):
   rv           realized volatility: rolling std of mid log changes (ticks)
   spread_ticks bid-ask spread in ticks
 
-Labels for horizons h in {1,5,20}:
-  y_h          (mid_{i+h} - mid_i) / tick           (continuous)
+Labels for horizons h in {1,5,20}, measured in *book updates*:
+  y_h          (mid after the h-th depth update following event i - mid_i) / tick
   c_h in {-1,0,1} direction, deadband LABEL_DEADBAND_TICKS
+
+Why book updates and not raw events: Binance publishes depth every 100 ms but
+trades in real time, so between two depth updates the reconstructed book is
+stale. Counting horizons in raw events (trades included) lets trade flow
+"predict" the next depth update, i.e. the book catching up with prints that
+have already happened. Labels, model fitting, strategy decisions and markouts
+all run on the depth-update clock instead (`is_depth`).
 """
 from __future__ import annotations
 
@@ -44,6 +51,19 @@ class FeatureStore:
         seq = min(max(seq, 0), len(self.df) - 1)
         return float(self.df.loc[seq, "mid"])
 
+    @property
+    def depth_idx(self) -> np.ndarray:
+        if not hasattr(self, "_depth_idx"):
+            self._depth_idx = np.flatnonzero(self.df["is_depth"].to_numpy())
+        return self._depth_idx
+
+    def mid_after_updates(self, seq: int, h: int) -> float:
+        """Mid after the h-th depth update strictly after event `seq`."""
+        k = np.searchsorted(self.depth_idx, seq, side="right") + h - 1
+        if k >= len(self.depth_idx):
+            return float("nan")
+        return float(self.df["mid"].iat[self.depth_idx[k]])
+
 
 def build_features(path: str | None = None,
                    snapshot=None, depths=None, trades=None,
@@ -71,6 +91,7 @@ def build_features(path: str | None = None,
     signed_cnt = np.zeros(n)
     total_vol = np.zeros(n)
     total_cnt = np.zeros(n)
+    is_depth = np.zeros(n, dtype=bool)
 
     prev = None  # (pb, pa, qb, qa)
 
@@ -79,6 +100,7 @@ def build_features(path: str | None = None,
         ts[i] = ev.ts
         if ev.depth is not None:
             book.apply_levels(ev.depth.bids, ev.depth.asks)
+            is_depth[i] = True
         if ev.trade is not None:
             tr = ev.trade
             sgn = tr.aggressor_side.sign
@@ -104,7 +126,7 @@ def build_features(path: str | None = None,
     frame = pd.DataFrame({
         "ts": ts, "mid": mids, "pb": pb, "pa": pa, "qb": qb, "qa": qa,
         "ofi_step": ofi_step, "signed_vol": signed_vol, "signed_cnt": signed_cnt,
-        "total_vol": total_vol, "total_cnt": total_cnt,
+        "total_vol": total_vol, "total_cnt": total_cnt, "is_depth": is_depth,
     })
     for c in ("mid", "pb", "pa", "qb", "qa"):
         frame[c] = frame[c].ffill()
@@ -130,15 +152,21 @@ def build_features(path: str | None = None,
 
     g = g.fillna(0.0)
 
-    # labels
+    # labels on the book-update clock (see module docstring)
+    depth_idx = np.flatnonzero(is_depth)
+    nxt = np.searchsorted(depth_idx, np.arange(n), side="right")
+    mid_arr = g.mid.to_numpy()
     for h in config.HORIZONS:
-        fut = g.mid.shift(-h)
-        delta = (fut - g.mid) / tick
+        k = nxt + h - 1
+        ok = k < len(depth_idx)
+        fut = np.full(n, np.nan)
+        fut[ok] = mid_arr[depth_idx[k[ok]]]
+        delta = pd.Series((fut - mid_arr) / tick)
         g[f"y{h}"] = delta
         g[f"c{h}"] = np.where(delta > config.LABEL_DEADBAND_TICKS, 1,
                               np.where(delta < -config.LABEL_DEADBAND_TICKS, -1, 0))
 
-    keep = ["ts", "mid", "pb", "pa", "qb", "qa"] + FEATURE_COLS + \
+    keep = ["ts", "is_depth", "mid", "pb", "pa", "qb", "qa"] + FEATURE_COLS + \
            [f"y{h}" for h in config.HORIZONS] + [f"c{h}" for h in config.HORIZONS]
     return FeatureStore(g[keep], tick, window)
 

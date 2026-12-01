@@ -53,7 +53,7 @@ ENDPOINTS = {
 DEFAULT_ENDPOINT = os.getenv("BINANCE_ENDPOINT", "vision")
 
 # ---------------------------------------------------------------------------
-# Feature / model horizons (in quote events, i.e. "ticks" of book time)
+# Feature / model horizons, in book (depth) updates; features use raw events
 # ---------------------------------------------------------------------------
 HORIZONS = (1, 5, 20)
 FEATURE_WINDOW = 20          # events used for rolling OFI / flow / vol
