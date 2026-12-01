@@ -1,31 +1,31 @@
 dimension,bucket,strategy_cmp,advantage_bps,n
-spread_bin,1 tick,adaptive_signal,0.0099365862080245,182
-spread_bin,2 ticks,adaptive_signal,0.008145321951878549,18
+spread_bin,1 tick,adaptive_signal,0.009820026149208695,182
+spread_bin,2 ticks,adaptive_signal,0.007734721023635183,18
 spread_bin,1 tick,improve_one_tick,0.00844303210573142,182
 spread_bin,2 ticks,improve_one_tick,0.012781703860761022,18
 spread_bin,1 tick,join_best,0.003600636179972007,182
 spread_bin,2 ticks,join_best,0.0016184121773286542,18
-qi_b_bin,low,adaptive_signal,0.007100841524792329,66
-qi_b_bin,mid,adaptive_signal,0.008647483237577924,67
-qi_b_bin,high,adaptive_signal,0.01353787414089938,67
+qi_b_bin,low,adaptive_signal,0.006974408722583623,66
+qi_b_bin,mid,adaptive_signal,0.00824902142325099,67
+qi_b_bin,high,adaptive_signal,0.013633945172135533,67
 qi_b_bin,low,improve_one_tick,0.007593848116054116,67
 qi_b_bin,mid,improve_one_tick,0.00848961897570233,66
 qi_b_bin,high,improve_one_tick,0.010411937859176672,67
 qi_b_bin,low,join_best,-0.003851601857706581,67
 qi_b_bin,mid,join_best,0.0027231607639165174,67
 qi_b_bin,high,join_best,0.011515950867132656,66
-rv_b_bin,low,adaptive_signal,0.0018358939728625135,66
-rv_b_bin,mid,adaptive_signal,0.009421779543532616,67
-rv_b_bin,high,adaptive_signal,0.01794994408012928,67
+rv_b_bin,low,adaptive_signal,0.0017961617411298928,66
+rv_b_bin,mid,adaptive_signal,0.009169204729240163,67
+rv_b_bin,high,adaptive_signal,0.01781472157922018,67
 rv_b_bin,low,improve_one_tick,0.0029077547700379507,67
 rv_b_bin,mid,improve_one_tick,0.008194565685009429,66
 rv_b_bin,high,improve_one_tick,0.015388680715427634,67
 rv_b_bin,low,join_best,-0.001337692882077122,67
 rv_b_bin,mid,join_best,0.006384473672729262,67
 rv_b_bin,high,join_best,0.005247165014744357,66
-ofi_b_bin,low,adaptive_signal,0.017277805142682446,66
-ofi_b_bin,mid,adaptive_signal,0.006502827864122516,67
-ofi_b_bin,high,adaptive_signal,0.005657460875836164,67
+ofi_b_bin,low,adaptive_signal,0.016992438415448393,66
+ofi_b_bin,mid,adaptive_signal,0.00652068433539401,67
+ofi_b_bin,high,adaptive_signal,0.00549377539836453,67
 ofi_b_bin,low,improve_one_tick,0.012643834327434605,67
 ofi_b_bin,mid,improve_one_tick,0.005185571512642997,66
 ofi_b_bin,high,improve_one_tick,0.008616684969615825,67

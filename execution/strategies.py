@@ -186,8 +186,11 @@ class ImproveOneTickStrategy(Strategy):
 @dataclass
 class AdaptiveSignalStrategy(Strategy):
     name: str = "adaptive_signal"
-    take_threshold: float = 0.8       # predicted ticks (side-adjusted) to take
-    improve_threshold: float = 0.15   # predicted ticks to improve vs join
+    # thresholds on the side-adjusted forecast, in standard deviations of the
+    # training-half forecast (so they mean the same thing on a 1-cent BTC
+    # tick as on the synthetic book, where one sd is about one tick)
+    take_threshold: float = 0.8       # forecast sd's against us -> take
+    improve_threshold: float = 0.15   # forecast sd's to improve vs join
     patient_threshold: float = -0.3
     urgency_take: float = 0.30        # schedule slippage forcing a take
     urgency_double: float = 0.20
@@ -196,7 +199,7 @@ class AdaptiveSignalStrategy(Strategy):
         if ctx.predictor is None:
             return 0.0
         import config
-        e = ctx.predictor.expected_move(ctx.seq, config.PRIMARY_HORIZON)
+        e = ctx.predictor.expected_move_z(ctx.seq, config.PRIMARY_HORIZON)
         return e * ctx.parent.side.sign
 
     def _behind(self, ctx: DecisionContext) -> float:
