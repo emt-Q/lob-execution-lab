@@ -75,6 +75,7 @@ class Backtester:
         self.parents: dict[int, ParentOrder] = {}
         self._ops: list[_Op] = []
         self._next_id = 1
+        self._cancel_sent: set[int] = set()
 
     # -- setup -------------------------------------------------------------
     def set_schedule(self, schedule):
@@ -228,6 +229,10 @@ class Backtester:
                 for p, q in d.asks:
                     self.queues.on_level(Side.SELL, p, q)
             if ev.trade is not None:
+                # depth arrives every 100 ms but trades in real time: remove
+                # the liquidity a print consumed so takers between depth
+                # updates cannot fill against already-traded quotes
+                self._consume_print(ev.trade)
                 for oid, fq in self.queues.on_trade(ev.trade):
                     order = self.orders[oid]
                     if order.alive:
@@ -257,9 +262,13 @@ class Backtester:
                 # enter liquidation at deadline: cancel everything resting
                 if i >= parent.deadline_seq and not parent.liquidating:
                     parent.liquidating = True
-                    for o in self._live(parent):
-                        self._schedule(T, pid, Cancel(o.order_id))
                 if parent.liquidating:
+                    # cancel everything resting, including children whose
+                    # submit was still in flight when liquidation began
+                    for o in self._live(parent):
+                        if o.order_id not in self._cancel_sent:
+                            self._cancel_sent.add(o.order_id)
+                            self._schedule(T, pid, Cancel(o.order_id))
                     # wait for cancels / in-flight submits, then take residual
                     if not self._live(parent) and parent.pending_submits == 0 \
                             and not parent.take_scheduled:
@@ -270,6 +279,10 @@ class Backtester:
                                                tag="deadline_take"))
                         parent.take_scheduled = True
                         finished.append(pid)
+                    continue
+                if ev.depth is None:
+                    # strategies decide on book updates only (see
+                    # features.features: the book is stale between them)
                     continue
                 ctx = self._context(i, T, parent)
                 for act in self.strategy.on_decision(ctx):
@@ -284,6 +297,24 @@ class Backtester:
             self._execute_op(op)
         self._ops.clear()
         return self.fills
+
+    def _consume_print(self, tr) -> None:
+        """Apply a trade print to the (otherwise depth-driven) book."""
+        if tr.is_buyer_maker:          # seller aggressed: bids consumed
+            levels, through = self.book.bids, (lambda p: p > tr.price)
+            side = "bid"
+        else:                          # buyer aggressed: asks consumed
+            levels, through = self.book.asks, (lambda p: p < tr.price)
+            side = "ask"
+        swept = [[p, 0.0] for p in levels if through(p)]
+        left = levels.get(tr.price, 0.0) - tr.qty
+        left = left if left > 1e-12 else 0.0
+        upd = swept + ([[tr.price, left]] if tr.price in levels else [])
+        if upd:
+            if side == "bid":
+                self.book.apply_levels(upd, [])
+            else:
+                self.book.apply_levels([], upd)
 
     def _live(self, parent: ParentOrder) -> list:
         ids = self._orders_by_parent.get(parent.parent_id, set())

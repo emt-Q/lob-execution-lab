@@ -185,8 +185,8 @@ def run_alpha_decay(ledgers, store, predictor):
     """
     df = store.df
     h = config.PRIMARY_HORIZON
-    test_idx = np.arange(predictor.split + config.FEATURE_WINDOW,
-                         len(df) - h - 1)
+    test_idx = predictor.label_rows(h, predictor.split + config.FEATURE_WINDOW,
+                                    len(df))
     em = np.full(len(df), 0.0)
     for i in test_idx:
         em[i] = predictor.expected_move(i, h)
