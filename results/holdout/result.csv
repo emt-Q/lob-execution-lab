@@ -1,0 +1,4 @@
+test,latency_ms,n_parents,n_segments,mean_bps,t_stat,segments_positive,passed
+H1 adaptive beats take,0,995,5,0.15918890032651684,11.199384504141593,5,True
+H2 adaptive beats take,100,1000,5,0.08954075007475473,4.217674787121997,5,True
+H3 forecast adds value,0,995,5,0.08249997697005987,7.41674265080823,5,True
