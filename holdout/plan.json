@@ -1,0 +1,49 @@
+{
+  "cutoff_utc": "2026-12-01T00:08:00Z",
+  "params": {
+    "symbol": "BTCUSDT",
+    "tick_size": 0.01,
+    "maker_fee_bps": 10.0,
+    "taker_fee_bps": 10.0,
+    "horizons": [
+      1,
+      5,
+      20
+    ],
+    "primary_horizon": 5,
+    "label_deadband_ticks": 0.25,
+    "n_parent_orders": 200,
+    "parent_qty": 0.5,
+    "parent_horizon_events": 200,
+    "child_qty": 0.1,
+    "random_seed": 42,
+    "adaptive_signal": {
+      "name": "adaptive_signal",
+      "take_threshold": 0.8,
+      "improve_threshold": 0.15,
+      "patient_threshold": -0.3,
+      "urgency_take": 0.3,
+      "urgency_double": 0.2
+    },
+    "latencies_ms": [
+      0,
+      100
+    ],
+    "min_segment_minutes": 30.0,
+    "t_pass": 2.0
+  },
+  "sha256": {
+    "config.py": "e8876d9cb76fb8654d03fe5bcc270c1d3af8114a5e481e32f8f3d7d1383d7337",
+    "core/orderbook.py": "b82ca492f4adf54417d06e41e9a41b6214415f9baf94d6529d64721f61df5390",
+    "core/types.py": "8721158168152ec9fda6d789e3002c17489dab0e55b2704b92976354b976a3c4",
+    "data/loader.py": "db17d8cf8e98201ccd4dbf0528be93bb454d883ec4a03c14d57ff3fdaa755bfc",
+    "features/features.py": "41915f78392d925de9e1c19a5b6426b578dc5efc90ad71e08a88d8d3f8fe2438",
+    "model/predictor.py": "0bebdbb1f0e7d71d0aa56d443305895964fd448fa73902633a0105ddd098a05b",
+    "execution/queue_model.py": "1b1dccee5d28d6419da11a005a18b059001b9595b727bd0c9f4a79d539c71fd9",
+    "execution/backtester.py": "18ace95275d7ac4d58a730aaaaad950ecc11e38b424487f56a16d6ebe8766d25",
+    "execution/strategies.py": "2f2d4ffe7ad05eab8e95a7f73a512b8ca740e4794c5b2df5d0b744ddad6e3395",
+    "analysis/metrics.py": "6f36aa154ecc78068528a5cf1bbe390d3a54d616e0ca2f8815359ea0a6c2a210",
+    "analysis/experiments.py": "533e75143509b2f526562044f61087a4fa4d2c89a4bceb8dd4db47444b5d5862",
+    "scripts/08_holdout_test.py": "7367b0c92e73a43c2814c5b1082acc6ea5515f313694fb6f06abe9a0ff4852dc"
+  }
+}
