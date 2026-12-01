@@ -1,14 +1,15 @@
 # LOB Execution Lab — Limit vs Take, Latency & Adverse Selection
 
-A research-grade execution backtest built for Binance public L2 data
+An execution backtest built for Binance public L2 data
 (`BTCUSDT`). The project reconstructs a tick-by-tick limit order book,
 simulates **FIFO queue positions with partial fills, cancellations, latency
 and quote replacement**, predicts short-horizon mid-price moves from
 order-flow signals, and compares four execution strategies across a latency
 ladder.
 
-> **Data:** about 2.4 hours of live Binance `BTCUSDT` L2 data (3 recorded
-> sessions, 30 Nov 2026), plus a deterministic synthetic stream
+> **Data:** live Binance `BTCUSDT` L2 data: 2.4 hours used for development
+> (3 sessions, 30 Nov 2026) and 5 more hours held out for a pre-registered
+> test (1 Dec 2026), plus a deterministic synthetic stream
 > (`data/synthetic.py`) in the same schema that the pipeline is checked on.
 
 > The point of this project is **not** a high Sharpe ratio. It is to answer:
@@ -21,14 +22,19 @@ ladder.
 
 ## Headline results
 
-On live BTCUSDT, the adaptive strategy (post or take depending on a
-short-horizon order-flow forecast) beat plain market orders on implementation
-shortfall by **0.23 bps at 0 ms latency (t = 5.5)** and **0.15 bps at 100 ms
-(t = 3.9)**, paired over ~600 parent orders and positive in all 3 sessions.
-The same strategy with the forecast switched off only gains 0.08 / 0.02 bps,
-so most of the gap comes from the forecast. Leakage checks (lagged features,
-shuffled labels, a stale signal, a time-shuffled placebo) all behave the way a
-real signal should.
+**Pre-registered holdout.** Parameters, source-file hashes and pass rules were
+frozen and pushed before 5 hours of new BTCUSDT data were looked at. On that
+data the adaptive strategy (which mostly times its market orders with a
+short-horizon order-flow forecast) beat immediate market orders on
+implementation shortfall by **0.16 bps at 0 ms (t = 11.2)** and **0.09 bps at
+100 ms (t = 4.2)**, over ~1,000 paired parent orders, positive in all 5
+hourly segments. All three pre-registered tests passed (details below).
+
+On the 2.4 hours used for development the same gaps were 0.23 bps (t = 5.5)
+and 0.15 bps (t = 3.9), so the holdout edge is about a third smaller, which is
+the honest estimate to quote. Leakage checks (lagged features, shuffled
+labels, a stale signal, a time-shuffled placebo) all behave the way a real
+signal should.
 
 Joining the best bid/ask is **worse than taking** at every latency
 (−0.13 to −0.18 bps): resting orders mostly fill when the forecast is against
@@ -37,6 +43,32 @@ them.
 **Scale check:** all of this is a fraction of a basis point next to the
 10 bps Binance VIP-0 fee, so every strategy nets about **−10 bps** vs arrival.
 The findings are about relative execution quality, not a profitable strategy.
+
+## Pre-registered holdout test
+
+The dev results above were not a clean out-of-sample test: the adaptive
+thresholds were re-expressed in forecast standard deviations after seeing the
+dev data. So before the next recording was downloaded,
+[`holdout/PLAN.md`](holdout/PLAN.md) and `holdout/plan.json` fixed the
+parameters, the sha256 of the 12 source files the backtest uses, which data
+counts as holdout (segments starting after 2026-12-01 00:08 UTC, at least
+30 minutes, no sequence gaps) and the pass rule (mean > 0 and t >= 2).
+`scripts/08_holdout_test.py` refuses to run if anything differs.
+
+It was run once on the GitHub Actions recording of 1 Dec 2026 (6 hourly
+segments; the last, 29 minutes long, falls under the 30-minute rule):
+
+| test | latency | gap (bps) | t | segments > 0 | dev result |
+|---|---|---|---|---|---|
+| H1 adaptive beats market orders | 0 ms | +0.159 | 11.2 | 5 / 5 | +0.23, t = 5.5 |
+| H2 adaptive beats market orders | 100 ms | +0.090 | 4.2 | 5 / 5 | +0.15, t = 3.9 |
+| H3 forecast adds value (vs. no forecast) | 0 ms | +0.082 | 7.4 | | +0.15, t = 5.5 |
+
+Treating each hourly segment as one observation instead of each parent gives
+t = 13.4 at 0 ms (segment means 0.12 to 0.19 bps) and t = 6.0 at 100 ms.
+Per-parent numbers are in `results/holdout/`. The frozen code is commit
+`e95864f`; later changes to those files mean the script has to be run from
+that commit to reproduce this.
 
 ## Quick start
 
@@ -50,6 +82,7 @@ python run_all.py
 python data/binance_client.py --minutes 30          # writes data/raw/live/<segment>.jsonl
 python run_all.py --raw data/raw/live/<segment>.jsonl
 python scripts/06_live_study.py                      # every segment, pooled
+python scripts/08_holdout_test.py --raw-dir data/raw/holdout   # frozen holdout test
 
 # tests
 python -m pytest tests/ -q
@@ -210,7 +243,7 @@ arrival so decision races can never overfill a parent.
   the strategy's, averaged over the shared schedule, with its t-statistic;
 * **latency sensitivity** — every metric on the 0/10/50/100 ms ladder.
 
-## Live BTCUSDT results
+## Development results (live BTCUSDT, 2.4 hours)
 
 `python scripts/06_live_study.py` then `python scripts/07_leakage_checks.py`
 on the three recorded sessions (41, 60 and 40 minutes; 84.6k depth updates,
@@ -376,6 +409,7 @@ analysis/experiments.py   sweeps, condition/alpha analyses, figures
 scripts/                  numbered one-step pipeline scripts
 scripts/06_live_study.py  run the study on every recorded segment and pool it
 scripts/07_leakage_checks.py  lag / shuffle / delay / placebo checks
+scripts/08_holdout_test.py    pre-registered holdout test (frozen by holdout/)
 results/                  metrics CSVs + per-fill/per-parent ledgers
 results/live/             pooled live-data results and leakage checks
 reports/figures/          six diagnostic figures (live/ for the pooled run)
@@ -392,13 +426,14 @@ tests/                    unit + integration tests
 * Fees use Binance spot VIP-0 rates (maker = taker = 10 bps); override with
   the `MAKER_FEE_BPS` / `TAKER_FEE_BPS` environment variables. Slippage from
   walking multiple levels is modeled from the reconstructed depth.
-* The live results cover about 2.4 hours of BTCUSDT from one evening (3
-  sessions). That is enough for the paired t-stats to mean something, but it
-  is one market regime; longer recordings across days are the next step.
+* The live results cover about 7.5 hours of BTCUSDT from one evening and
+  night (2.4 h dev, 5 h holdout). That is enough for the paired t-stats to
+  mean something, but it is one market regime and one symbol; recordings
+  across days and busier sessions are the next step.
   The synthetic results come from one seed and one 200-parent schedule.
 * Each session's model is fit on its first half and backtested on its second
-  half, so there is no refitting and no data shared across the split, but
-  the parameters (thresholds, horizons, deadline) were chosen before the live
-  data and only the threshold units were changed after seeing it.
+  half, so there is no refitting and no data shared across the split. The
+  threshold units were changed after seeing the dev data, which is why the
+  holdout test exists.
 * Signals are deliberately simple linear models; the goal is execution
   mechanics and their interaction with selectivity, not alpha maximization.
