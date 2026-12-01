@@ -35,6 +35,34 @@ def load_jsonl(path: str):
     return snapshot, depths, trades
 
 
+def align_depths(snapshot: dict | None,
+                 depths: list[DepthEvent]) -> tuple[list[DepthEvent], list[str]]:
+    """Apply Binance's alignment rule to a recorded diff stream.
+
+    Drops diffs already contained in the snapshot (u <= lastUpdateId), checks
+    that the first kept diff straddles the snapshot (U <= lastUpdateId+1 <= u)
+    and that every later diff continues the sequence (U == previous u + 1).
+    Returns the kept diffs and a list of human-readable problems (empty when
+    the book can be rebuilt exactly).
+    """
+    if snapshot is None:
+        return depths, ["no snapshot: book starts empty"]
+    last_id = snapshot["lastUpdateId"]
+    kept = [d for d in depths if d.final_update_id > last_id]
+    problems: list[str] = []
+    if not kept:
+        return kept, ["no depth updates after the snapshot"]
+    first = kept[0]
+    if not (first.first_update_id <= last_id + 1 <= first.final_update_id):
+        problems.append(f"first diff misaligned: U={first.first_update_id} "
+                        f"snapshot={last_id} u={first.final_update_id}")
+    for a, b in zip(kept, kept[1:]):
+        if b.first_update_id != a.final_update_id + 1:
+            problems.append(f"sequence gap at ts={b.ts}: expected "
+                            f"U={a.final_update_id + 1}, got {b.first_update_id}")
+    return kept, problems
+
+
 def build_market_events(depths: list[DepthEvent],
                         trades: list[Trade]) -> list[MarketEvent]:
     """Merge on exchange time. At equal timestamps trades print first so the

@@ -16,7 +16,7 @@ from analysis.experiments import (make_figures, run_accuracy_sweep,
                                   run_alpha_decay, run_condition_analysis,
                                   run_main_sweep)
 from analysis.metrics import fill_ledger, parent_ledger
-from data.loader import build_market_events, load_jsonl
+from data.loader import align_depths, build_market_events, load_jsonl
 from data.synthetic import generate
 from execution.backtester import generate_parent_schedule
 from features.features import build_features
@@ -31,6 +31,10 @@ def main(raw_path: str | None = None) -> None:
         generate(raw)
 
     snapshot, depths, trades = load_jsonl(raw)
+    depths, problems = align_depths(snapshot, depths)
+    if problems:
+        raise SystemExit(f"{raw}: {len(problems)} book-sequence problem(s), "
+                         f"e.g. {problems[0]}")
     events = build_market_events(depths, trades)
     print(f"Loaded {len(events)} market events "
           f"({sum(e.depth is not None for e in events)} depth, "

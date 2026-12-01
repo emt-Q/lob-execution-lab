@@ -20,10 +20,11 @@ LIVE_MINUTES = 30
 
 
 def main() -> None:
-    live_path = config.RAW_DIR / f"{config.SYMBOL.lower()}_live.jsonl"
+    live_dir = config.RAW_DIR / "live"
     try:
-        asyncio.run(record(config.SYMBOL, LIVE_MINUTES * 60, str(live_path)))
-        print("Live data saved:", live_path)
+        paths = asyncio.run(record(config.SYMBOL, LIVE_MINUTES * 60,
+                                   str(live_dir)))
+        print("Live segments saved:", *paths, sep="\n  ")
     except Exception as exc:  # network / geo-block / timeout
         print(f"Live recording unavailable ({exc!r}); using synthetic data.")
         generate(str(config.RAW_DIR / f"{config.SYMBOL.lower()}_synth.jsonl"))

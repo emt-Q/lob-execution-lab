@@ -203,7 +203,7 @@ class SyntheticLOB:
     # -- main loop ---------------------------------------------------------
     def lines(self):
         snap = {
-            "lastUpdateId": 0,
+            "lastUpdateId": self.update_id,
             "bids": [[f"{p:.2f}", f"{q:.5f}"] for p, q in
                      sorted(self.bids.items(), reverse=True)],
             "asks": [[f"{p:.2f}", f"{q:.5f}"] for p, q in
@@ -236,8 +236,9 @@ class SyntheticLOB:
                 yield json.dumps({"type": "trade", "data": tr_full})
 
             if changed:
-                U = self.update_id
+                # Binance numbering: each diff starts at previous u + 1
                 self.update_id += 1
+                U = self.update_id
                 bids = [[f"{p:.2f}", f"{q:.5f}"]
                         for (s, p), q in changed.items() if s == "bid"]
                 asks = [[f"{p:.2f}", f"{q:.5f}"]
