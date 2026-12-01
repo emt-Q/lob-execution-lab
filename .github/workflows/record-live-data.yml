@@ -1,0 +1,46 @@
+name: record-live-data
+
+# Records Binance public L2 data (diff depth + trades) in hourly, sequence-
+# validated segments and uploads them as a workflow artifact. Run it from the
+# Actions tab or `gh workflow run record-live-data.yml`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "Recording length in minutes (job limit is 6 hours)"
+        default: "330"
+      symbol:
+        description: "Binance symbol"
+        default: "BTCUSDT"
+      ref:
+        description: "Branch or tag whose recorder to use"
+        default: "feat/live-binance-data"
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "numpy>=2.0" requests websockets
+      - name: Record
+        run: >
+          python data/binance_client.py
+          --symbol "${{ inputs.symbol }}"
+          --minutes "${{ inputs.minutes }}"
+          --segment-minutes 60
+          --out-dir data/raw/live
+      - name: Upload segments
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-l2-${{ inputs.symbol }}-${{ github.run_id }}
+          path: data/raw/live/*.jsonl
+          retention-days: 30
+          compression-level: 6
