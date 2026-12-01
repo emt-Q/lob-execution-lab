@@ -148,8 +148,11 @@ def run_condition_analysis(ledgers, store: FeatureStore_like):
                            "advantage_bps", "spread_b", "qi_b", "rv_b",
                            "ofi_b"]])
     out = pd.concat(rows, ignore_index=True)
+    return out, bucket_conditions(out)
 
-    # bucketed summary at L = 0
+
+def bucket_conditions(out: pd.DataFrame) -> pd.DataFrame:
+    """Mean posting advantage by market-condition bucket at L = 0."""
     cond = out[out.latency_ms == 0].copy()
     cond["spread_bin"] = pd.cut(cond.spread_b, [-1, 1.01, 2.01, 1e9],
                                 labels=["1 tick", "2 ticks", "3+ ticks"])
@@ -164,7 +167,7 @@ def run_condition_analysis(ledgers, store: FeatureStore_like):
                                 "strategy_cmp": sname,
                                 "advantage_bps": gg.advantage_bps.mean(),
                                 "n": len(gg)})
-    return out, pd.DataFrame(buckets)
+    return pd.DataFrame(buckets)
 
 
 # ---------------------------------------------------------------------------
@@ -239,13 +242,13 @@ def run_alpha_decay(ledgers, store, predictor):
 # ---------------------------------------------------------------------------
 # figures
 # ---------------------------------------------------------------------------
-def _save(fig, name):
+def _save(fig, name, fig_dir=None):
     fig.tight_layout()
-    fig.savefig(config.FIGURES_DIR / name, dpi=130)
+    fig.savefig((fig_dir or config.FIGURES_DIR) / name, dpi=130)
     plt.close(fig)
 
 
-def make_figures(summary, acc_sweep, cond_buckets, alpha_decay):
+def make_figures(summary, acc_sweep, cond_buckets, alpha_decay, fig_dir=None):
     colors = {"market_take": "#d1495b", "join_best": "#2e86ab",
               "improve_one_tick": "#6a994e", "adaptive_signal": "#e08e45"}
 
@@ -264,7 +267,7 @@ def make_figures(summary, acc_sweep, cond_buckets, alpha_decay):
                     color=colors.get(name))
         ax.set_title(title); ax.set_xlabel("latency (ms)"); ax.grid(alpha=.3)
     axes.ravel()[0].legend(fontsize=8)
-    _save(fig, "fig1_strategy_latency.png")
+    _save(fig, "fig1_strategy_latency.png", fig_dir)
 
     # 2. markout term structure (L=0)
     fig, ax = plt.subplots(figsize=(8, 5))
@@ -278,7 +281,7 @@ def make_figures(summary, acc_sweep, cond_buckets, alpha_decay):
     ax.set_ylabel("markout (ticks, + favorable)")
     ax.set_title("Post-fill markout term structure (L=0)")
     ax.legend(fontsize=8); ax.grid(alpha=.3, axis="y")
-    _save(fig, "fig2_markout_term_structure.png")
+    _save(fig, "fig2_markout_term_structure.png", fig_dir)
 
     # 3. signal-strength breakeven (before fees: fees are identical across
     #    strategies at maker = taker rates and would only shift every line)
@@ -297,7 +300,7 @@ def make_figures(summary, acc_sweep, cond_buckets, alpha_decay):
     ax.set_ylabel("-implementation shortfall (bps, before fees)")
     ax.set_title("Signal strength needed to beat taking (dashed) at each latency")
     ax.legend(fontsize=8); ax.grid(alpha=.3)
-    _save(fig, "fig3_signal_strength_breakeven.png")
+    _save(fig, "fig3_signal_strength_breakeven.png", fig_dir)
 
     # 4. conditions
     fig, axes = plt.subplots(1, 4, figsize=(15, 4.2), sharey=True)
@@ -315,7 +318,7 @@ def make_figures(summary, acc_sweep, cond_buckets, alpha_decay):
         ax.grid(alpha=.3, axis="y")
     axes[0].set_ylabel("posting advantage vs take (bps)")
     axes[0].legend(fontsize=7)
-    _save(fig, "fig4_posting_conditions.png")
+    _save(fig, "fig4_posting_conditions.png", fig_dir)
 
     # 5. alpha decay
     fig, ax = plt.subplots(figsize=(8.5, 5))
@@ -331,7 +334,7 @@ def make_figures(summary, acc_sweep, cond_buckets, alpha_decay):
                   "(ticks)")
     ax.set_title("Why order-flow alpha dies after fill selectivity")
     ax.legend(); ax.grid(alpha=.3, axis="y")
-    _save(fig, "fig5_alpha_decay.png")
+    _save(fig, "fig5_alpha_decay.png", fig_dir)
 
     # 6. net PnL after fees across latency
     fig, ax = plt.subplots(figsize=(8.5, 5))
@@ -344,7 +347,7 @@ def make_figures(summary, acc_sweep, cond_buckets, alpha_decay):
     ax.set_ylabel("net PnL vs arrival (bps, incl. fees)")
     ax.set_title("Latency sensitivity: when adverse selection erodes edge")
     ax.legend(fontsize=8); ax.grid(alpha=.3)
-    _save(fig, "fig6_latency_sensitivity.png")
+    _save(fig, "fig6_latency_sensitivity.png", fig_dir)
 
 
 # Type alias just for readability (FeatureStore avoids circular import cost)
