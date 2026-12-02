@@ -66,6 +66,13 @@ segments; the last, 29 minutes long, falls under the 30-minute rule):
 
 Treating each hourly segment as one observation instead of each parent gives
 t = 13.4 at 0 ms (segment means 0.12 to 0.19 bps) and t = 6.0 at 100 ms.
+Neighbouring parents see the same market moves, so the per-parent t-stats
+could overstate things; a circular block bootstrap within each segment
+(`scripts/09_block_bootstrap.py`, blocks of 1 to 25 parents) leaves them
+where they were: t = 11.3 to 11.9 at 0 ms (95% interval 0.13 to 0.19 bps)
+and 4.1 to 5.0 at 100 ms. Lag-1 autocorrelation of the adaptive-vs-take gaps is under 0.05.
+The same check on the dev data gives t = 5.2 to 5.5 at 0 ms. Tables are in
+`results/holdout/bootstrap.csv` and `results/live/bootstrap.csv`.
 Per-parent numbers are in `results/holdout/`. The frozen code is commit
 `e95864f`; later changes to those files mean the script has to be run from
 that commit to reproduce this.
@@ -83,6 +90,7 @@ python data/binance_client.py --minutes 30          # writes data/raw/live/<segm
 python run_all.py --raw data/raw/live/<segment>.jsonl
 python scripts/06_live_study.py                      # every segment, pooled
 python scripts/08_holdout_test.py --raw-dir data/raw/holdout   # frozen holdout test
+python scripts/09_block_bootstrap.py --per-parent results/holdout/per_parent.csv
 
 # tests
 python -m pytest tests/ -q
