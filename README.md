@@ -1,5 +1,7 @@
 # LOB Execution Lab — Limit vs Take, Latency & Adverse Selection
 
+[![tests](https://github.com/emt-Q/lob-execution-lab/actions/workflows/tests.yml/badge.svg)](https://github.com/emt-Q/lob-execution-lab/actions/workflows/tests.yml)
+
 An execution backtest built for Binance public L2 data
 (`BTCUSDT`). The project reconstructs a tick-by-tick limit order book,
 simulates **FIFO queue positions with partial fills, cancellations, latency
