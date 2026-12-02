@@ -7,6 +7,9 @@ gets counted many times. This script resamples whole blocks of consecutive
 parents (circular block bootstrap, within each segment) and reports the
 standard error, t-stat and 95% interval for several block lengths. If the
 answer barely moves as the blocks get longer, the plain t-stat was fine.
+It also reports segment_t: a t-stat on the per-segment mean gaps alone,
+which treats each recording as one observation and makes no assumption
+about dependence inside a segment.
 
 Gaps reported (bps, positive = adaptive is better):
   adaptive vs take        IS(take) - IS(adaptive)
@@ -85,6 +88,10 @@ def analyse(per_parent: pd.DataFrame, n_boot: int = N_BOOT, seed: int = 7) -> pd
             row = {"gap": gap, "latency_ms": int(L), "n_parents": len(x),
                    "mean_bps": mean, "naive_t": mean / naive_se,
                    "lag1_autocorr": lag1_autocorr(segs)}
+            seg_means = np.array([v.mean() for v in segs if len(v)])
+            row["n_segments"] = len(seg_means)
+            row["segment_t"] = (float(seg_means.mean() / (seg_means.std(ddof=1) / np.sqrt(len(seg_means))))
+                                if len(seg_means) > 1 else float("nan"))
             for b in BLOCKS:
                 boot = block_bootstrap_means(segs, b, n_boot, rng)
                 se = float(boot.std(ddof=1))

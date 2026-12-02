@@ -45,3 +45,16 @@ def test_analyse_reports_each_gap_and_latency():
     assert len(res) == 4
     assert np.allclose(res.query("gap == 'adaptive vs take'").mean_bps, 0.3)
     assert np.allclose(res.query("gap == 'forecast adds value'").mean_bps, 0.2)
+
+
+def test_segment_t_uses_one_mean_per_segment():
+    rows = []
+    for seg, shift in (("a", 0.1), ("b", 0.3), ("c", 0.2)):
+        take = np.linspace(-1, 1, 40)
+        rows.append(pd.DataFrame({
+            "segment": seg, "parent_id": np.arange(40), "latency_ms": 0,
+            "is_take": take, "is_adaptive": take - shift, "is_no_signal": take}))
+    res = boot.analyse(pd.concat(rows), n_boot=50)
+    r = res.query("gap == 'adaptive vs take'").iloc[0]
+    assert r.n_segments == 3
+    assert np.isclose(r.segment_t, 0.2 / (0.1 / np.sqrt(3)))
