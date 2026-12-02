@@ -85,6 +85,18 @@ terms the adaptive strategy still pays 0.05 bps against the arrival mid
 before fees on the holdout data (it earned 0.09 bps on the dev data), so
 there is no fee level at which it makes money on its own. Tables are in
 `results/holdout/fees_and_dollars*.csv` and `results/live/fees_and_dollars*.csv`.
+
+The queue model can't see who cancels, so it spreads cancels pro-rata over
+the queue. `scripts/11_cancel_bounds.py` reruns the holdout with the two
+extremes: every cancel in front of us (most passive fills) and every cancel
+behind us (fewest). The adaptive strategy's maker share moves from 0.9% to
+2.9% at 0 ms, but the gap over market orders barely moves: 0.163 bps
+(t = 11.4) with cancels behind, 0.158 bps (t = 11.2) with cancels ahead, and
+0.159 bps with pro-rata, positive in 5/5 segments each time. At 100 ms it is
+0.083 to 0.100 bps (t = 4.0 to 4.5). More passive fills slightly lower the
+gap, which fits the edge coming from when the strategy takes, not from
+resting orders getting filled. The forecast's own contribution stays at
+0.08 to 0.09 bps (t > 7) at 0 ms. Table: `results/holdout/cancel_bounds.csv`.
 Per-parent numbers are in `results/holdout/`. The frozen code is commit
 `e95864f`; later changes to those files mean the script has to be run from
 that commit to reproduce this.
@@ -104,6 +116,7 @@ python scripts/06_live_study.py                      # every segment, pooled
 python scripts/08_holdout_test.py --raw-dir data/raw/holdout   # frozen holdout test
 python scripts/09_block_bootstrap.py --per-parent results/holdout/per_parent.csv
 python scripts/10_fees_and_dollars.py --raw-dir data/raw/holdout --min-minutes 30
+python scripts/11_cancel_bounds.py --raw-dir data/raw/holdout --out results/holdout/cancel_bounds.csv
 
 # tests
 python -m pytest tests/ -q
@@ -171,7 +184,9 @@ priority:
 * **cancellations**: aggregate depth decreases not explained by trade prints
   are cancellations; they are attributed **pro-rata across market blocks** —
   the unbiased queue-model assumption (we cannot observe who cancelled;
-  "all cancels ahead" is optimistic, "all behind" is pessimistic);
+  "all cancels ahead" is optimistic, "all behind" is pessimistic; both
+  extremes are in `execution/cancel_attribution.py` and the holdout result
+  holds under each);
 * **late joins**: aggregate qty increases append at the back (FIFO), so they
   never improve our position;
 * **quote replacement**: cancelling and re-posting at a new price appends a
