@@ -16,6 +16,7 @@ segment with the frozen settings (it reads the same code, changes nothing).
 
 Usage:
   python scripts/10_fees_and_dollars.py --raw-dir data/raw/live --out results/live/fees_and_dollars.csv
+  python scripts/10_fees_and_dollars.py --raw-dir data/raw/holdout --min-minutes 30 --out results/holdout/fees_and_dollars.csv
 """
 from __future__ import annotations
 
@@ -41,11 +42,14 @@ LATENCIES = (0, 100)
 FEE_GRID = (0.0, 1.0, 2.0, 5.0, 7.5, 10.0)      # bps, taker; maker shown at same level and at 0
 
 
-def ledgers_for_segment(path: Path) -> pd.DataFrame | str:
+def ledgers_for_segment(path: Path, min_minutes: float = 0.0) -> pd.DataFrame | str:
     snapshot, depths, trades = load_jsonl(str(path))
     depths, problems = align_depths(snapshot, depths)
     if problems or not depths:
         return f"sequence problems: {problems[:1]}"
+    minutes = (depths[-1].ts - depths[0].ts) / 60_000
+    if minutes < min_minutes:
+        return f"too short ({minutes:.1f} min)"
     events = build_market_events(depths, trades)
     store = build_features(snapshot=snapshot, depths=depths, trades=trades)
     predictor = MidPredictor(store)
@@ -103,10 +107,12 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--raw-dir", default=str(config.RAW_DIR / "live"))
     ap.add_argument("--out", help="write the dollar table here; the fee table goes next to it")
+    ap.add_argument("--min-minutes", type=float, default=0.0,
+                    help="skip shorter segments (the holdout test uses 30)")
     args = ap.parse_args()
     parts = []
     for f in sorted(Path(args.raw_dir).glob("*.jsonl")):
-        r = ledgers_for_segment(f)
+        r = ledgers_for_segment(f, args.min_minutes)
         if isinstance(r, str):
             print(f"skip {f.name}: {r}")
             continue

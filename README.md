@@ -73,6 +73,18 @@ where they were: t = 11.3 to 11.9 at 0 ms (95% interval 0.13 to 0.19 bps)
 and 4.1 to 5.0 at 100 ms. Lag-1 autocorrelation of the adaptive-vs-take gaps is under 0.05.
 The same check on the dev data gives t = 5.2 to 5.5 at 0 ms. Tables are in
 `results/holdout/bootstrap.csv` and `results/live/bootstrap.csv`.
+
+In dollars (`scripts/10_fees_and_dollars.py`): a parent order is 0.5 BTC,
+about $30,000, so the holdout gap is $0.48 per parent at 0 ms and $0.27 at
+100 ms, or $0.95 and $0.54 per BTC. Both strategies pay the taker fee on what
+they take, and the adaptive strategy fills only about 2% of its quantity
+passively, so with equal maker and taker fees the gap does not change with
+the fee level; a maker fee below the taker fee widens it slightly (0.16 to
+0.37 bps at 0 ms if makers pay nothing and takers pay 10 bps). In absolute
+terms the adaptive strategy still pays 0.05 bps against the arrival mid
+before fees on the holdout data (it earned 0.09 bps on the dev data), so
+there is no fee level at which it makes money on its own. Tables are in
+`results/holdout/fees_and_dollars*.csv` and `results/live/fees_and_dollars*.csv`.
 Per-parent numbers are in `results/holdout/`. The frozen code is commit
 `e95864f`; later changes to those files mean the script has to be run from
 that commit to reproduce this.
@@ -91,6 +103,7 @@ python run_all.py --raw data/raw/live/<segment>.jsonl
 python scripts/06_live_study.py                      # every segment, pooled
 python scripts/08_holdout_test.py --raw-dir data/raw/holdout   # frozen holdout test
 python scripts/09_block_bootstrap.py --per-parent results/holdout/per_parent.csv
+python scripts/10_fees_and_dollars.py --raw-dir data/raw/holdout --min-minutes 30
 
 # tests
 python -m pytest tests/ -q
