@@ -32,6 +32,11 @@ implementation shortfall by **0.16 bps at 0 ms (t = 11.2)** and **0.09 bps at
 100 ms (t = 4.2)**, over ~1,000 paired parent orders, positive in all 5
 hourly segments. All three pre-registered tests passed (details below).
 
+**Second symbol.** The same frozen test, planned and committed before any
+ETHUSDT data was recorded, passed on 4 hours of ETHUSDT: **0.39 bps at 0 ms
+(t = 5.9)** and **0.22 bps at 100 ms (t = 3.5)**, ~800 paired parent orders,
+positive in all 4 segments. So the edge is not specific to BTCUSDT.
+
 On the 2.4 hours used for development the same gaps were 0.23 bps (t = 5.5)
 and 0.15 bps (t = 3.9), so the holdout edge is about a third smaller, which is
 the honest estimate to quote. Leakage checks (lagged features, shuffled
@@ -103,6 +108,35 @@ Per-parent numbers are in `results/holdout/`. The frozen code is commit
 `e95864f`; later changes to those files mean the script has to be run from
 that commit to reproduce this.
 
+## Second symbol: ETHUSDT
+
+Every result above is on BTCUSDT. [`holdout/ETH_PLAN.md`](holdout/ETH_PLAN.md)
+was committed on 3 Dec 2026 before any ETHUSDT data was recorded. It reruns
+the same three tests with the same frozen code (`scripts/12_second_symbol.py`
+runs the holdout plan check first) and changes only the order sizes, to
+18 ETH parents and 3.6 ETH children, so each parent is about the same dollar
+size as 0.5 BTC. ETHUSDT has the same one-cent tick, but a tick is about
+0.63 bps of its price against about 0.02 bps for BTCUSDT.
+
+One workflow run recorded six hourly segments. By the pre-registered rules
+the first was dropped because it started before the 06:30 UTC cutoff, and the
+last because it was 29.1 minutes long (minimum 30), leaving 4 hours
+(07:13 to 11:13 UTC). The script was run once.
+
+| test | latency | parents | mean (bps) | t-stat | segments positive | BTCUSDT holdout |
+|---|---|---|---|---|---|---|
+| E1 adaptive beats market orders | 0 ms | 798 | **+0.39** | **5.9** | 4/4 | +0.16, t = 11.2 |
+| E2 adaptive beats market orders | 100 ms | 799 | **+0.22** | **3.5** | 4/4 | +0.09, t = 4.2 |
+| E3 the forecast adds value | 0 ms | 798 | **+0.22** | **5.3** | 4/4 | +0.08, t = 7.4 |
+
+All three passed. The gap in bps is larger than on BTCUSDT, which fits the
+wider relative spread: on ETHUSDT a badly timed market order gives up more of
+the price. The t-stats are lower because there are fewer parents and the
+per-parent outcomes are noisier. In dollars, 0.39 bps on an 18 ETH parent is
+about $1.10, still far below the 10 bps taker fee. This is one morning of
+data, so it shows the edge carries to a second symbol, not that it holds in
+every regime. Per-parent numbers are in `results/eth/`.
+
 ## Quick start
 
 ```bash
@@ -119,6 +153,7 @@ python scripts/08_holdout_test.py --raw-dir data/raw/holdout   # frozen holdout 
 python scripts/09_block_bootstrap.py --per-parent results/holdout/per_parent.csv
 python scripts/10_fees_and_dollars.py --raw-dir data/raw/holdout --min-minutes 30
 python scripts/11_cancel_bounds.py --raw-dir data/raw/holdout --out results/holdout/cancel_bounds.csv
+python scripts/12_second_symbol.py --raw-dir data/raw/eth          # pre-registered ETHUSDT rerun
 
 # tests
 python -m pytest tests/ -q
@@ -448,6 +483,7 @@ scripts/                  numbered one-step pipeline scripts
 scripts/06_live_study.py  run the study on every recorded segment and pool it
 scripts/07_leakage_checks.py  lag / shuffle / delay / placebo checks
 scripts/08_holdout_test.py    pre-registered holdout test (frozen by holdout/)
+scripts/12_second_symbol.py   the same test on ETHUSDT (holdout/ETH_PLAN.md)
 results/                  metrics CSVs + per-fill/per-parent ledgers
 results/live/             pooled live-data results and leakage checks
 reports/figures/          six diagnostic figures (live/ for the pooled run)
@@ -465,9 +501,10 @@ tests/                    unit + integration tests
   the `MAKER_FEE_BPS` / `TAKER_FEE_BPS` environment variables. Slippage from
   walking multiple levels is modeled from the reconstructed depth.
 * The live results cover about 7.5 hours of BTCUSDT from one evening and
-  night (2.4 h dev, 5 h holdout). That is enough for the paired t-stats to
-  mean something, but it is one market regime and one symbol; recordings
-  across days and busier sessions are the next step.
+  night (2.4 h dev, 5 h holdout) and 4 hours of ETHUSDT from one morning.
+  That is enough for the paired t-stats to mean something, but it is two
+  short windows; recordings across days and busier sessions are the next
+  step.
   The synthetic results come from one seed and one 200-parent schedule.
 * Each session's model is fit on its first half and backtested on its second
   half, so there is no refitting and no data shared across the split. The
