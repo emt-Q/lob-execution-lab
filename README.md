@@ -132,10 +132,31 @@ last because it was 29.1 minutes long (minimum 30), leaving 4 hours
 All three passed. The gap in bps is larger than on BTCUSDT, which fits the
 wider relative spread: on ETHUSDT a badly timed market order gives up more of
 the price. The t-stats are lower because there are fewer parents and the
-per-parent outcomes are noisier. In dollars, 0.39 bps on an 18 ETH parent is
-about $1.10, still far below the 10 bps taker fee. This is one morning of
-data, so it shows the edge carries to a second symbol, not that it holds in
-every regime. Per-parent numbers are in `results/eth/`.
+per-parent outcomes are noisier. This is one morning of data, so it shows the
+edge carries to a second symbol, not that it holds in every regime.
+Per-parent numbers are in `results/eth/`.
+
+The holdout's three follow-up checks, rerun on the same four segments with
+the ETH order sizes (`scripts/13_eth_robustness.py`):
+
+* **Dependence.** A block bootstrap (blocks of 1 to 25 parents) gives
+  t = 5.7 to 6.4 at 0 ms (95% interval about 0.25 to 0.52 bps) and 3.5 to
+  4.0 at 100 ms. With each segment as one observation, t = 6.4 and 3.2.
+  Lag-1 autocorrelation of the gaps is under 0.04.
+* **Dollars and fees.** A parent is about $27,900, so the gap is $1.08 per
+  parent at 0 ms and $0.61 at 100 ms. The adaptive strategy fills only 1 to
+  1.5% passively, so with equal maker and taker fees the gap does not change.
+  Before fees it still pays 0.13 bps against the arrival mid, so as on
+  BTCUSDT there is no absolute profit.
+* **Cancel rule.** Putting every cancel ahead of or behind our order moves
+  the maker share between 0.5% and 1.7% and the gap by under 0.01 bps.
+
+One result is weaker than on BTCUSDT and was not part of the pre-registered
+tests: at 100 ms the forecast's own contribution (no forecast vs. adaptive)
+is +0.02 bps, t = 0.5, against +0.06 bps, t = 3.1 on BTCUSDT. At 100 ms the
+gap over market orders on ETHUSDT therefore comes mostly from the strategy's
+rules rather than from the forecast. Tables: `results/eth/bootstrap.csv`,
+`results/eth/fees_and_dollars*.csv`, `results/eth/cancel_bounds.csv`.
 
 ## Quick start
 
@@ -154,6 +175,7 @@ python scripts/09_block_bootstrap.py --per-parent results/holdout/per_parent.csv
 python scripts/10_fees_and_dollars.py --raw-dir data/raw/holdout --min-minutes 30
 python scripts/11_cancel_bounds.py --raw-dir data/raw/holdout --out results/holdout/cancel_bounds.csv
 python scripts/12_second_symbol.py --raw-dir data/raw/eth          # pre-registered ETHUSDT rerun
+python scripts/13_eth_robustness.py --raw-dir data/raw/eth         # bootstrap, fees, cancel bounds on ETH
 
 # tests
 python -m pytest tests/ -q
@@ -484,6 +506,7 @@ scripts/06_live_study.py  run the study on every recorded segment and pool it
 scripts/07_leakage_checks.py  lag / shuffle / delay / placebo checks
 scripts/08_holdout_test.py    pre-registered holdout test (frozen by holdout/)
 scripts/12_second_symbol.py   the same test on ETHUSDT (holdout/ETH_PLAN.md)
+scripts/13_eth_robustness.py  steps 9 to 11 on the ETHUSDT test segments
 results/                  metrics CSVs + per-fill/per-parent ledgers
 results/live/             pooled live-data results and leakage checks
 reports/figures/          six diagnostic figures (live/ for the pooled run)
