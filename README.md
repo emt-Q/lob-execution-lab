@@ -132,10 +132,67 @@ last because it was 29.1 minutes long (minimum 30), leaving 4 hours
 All three passed. The gap in bps is larger than on BTCUSDT, which fits the
 wider relative spread: on ETHUSDT a badly timed market order gives up more of
 the price. The t-stats are lower because there are fewer parents and the
-per-parent outcomes are noisier. In dollars, 0.39 bps on an 18 ETH parent is
-about $1.10, still far below the 10 bps taker fee. This is one morning of
-data, so it shows the edge carries to a second symbol, not that it holds in
-every regime. Per-parent numbers are in `results/eth/`.
+per-parent outcomes are noisier. This is one morning of data, so it shows the
+edge carries to a second symbol, not that it holds in every regime.
+Per-parent numbers are in `results/eth/`.
+
+The holdout's three follow-up checks, rerun on the same four segments with
+the ETH order sizes (`scripts/13_eth_robustness.py`):
+
+* **Dependence.** A block bootstrap (blocks of 1 to 25 parents) gives
+  t = 5.7 to 6.4 at 0 ms (95% interval about 0.25 to 0.52 bps) and 3.5 to
+  4.0 at 100 ms. With each segment as one observation, t = 6.4 and 3.2.
+  Lag-1 autocorrelation of the gaps is under 0.04.
+* **Dollars and fees.** A parent is about $27,900, so the gap is $1.08 per
+  parent at 0 ms and $0.61 at 100 ms. The adaptive strategy fills only 1 to
+  1.5% passively, so with equal maker and taker fees the gap does not change.
+  Before fees it still pays 0.13 bps against the arrival mid, so as on
+  BTCUSDT there is no absolute profit.
+* **Cancel rule.** Putting every cancel ahead of or behind our order moves
+  the maker share between 0.5% and 1.7% and the gap by under 0.01 bps.
+
+One result is weaker than on BTCUSDT and was not part of the pre-registered
+tests: at 100 ms the forecast's own contribution (no forecast vs. adaptive)
+is +0.02 bps, t = 0.5, against +0.06 bps, t = 3.1 on BTCUSDT. At 100 ms the
+gap over market orders on ETHUSDT therefore comes mostly from the strategy's
+rules rather than from the forecast. Tables: `results/eth/bootstrap.csv`,
+`results/eth/fees_and_dollars*.csv`, `results/eth/cancel_bounds.csv`.
+
+## How fast the edge decays with latency
+
+The pre-registered tests only looked at 0 and 100 ms.
+`scripts/14_latency_decay.py` reruns the holdout procedure at 0, 10, 25, 50,
+100, 250 and 500 ms on the same BTCUSDT holdout and ETHUSDT test segments.
+None of the extra latencies were pre-registered, so this describes the curve
+rather than testing it. At 0 and 100 ms it reproduces the numbers above.
+
+![shortfall saved vs latency](docs/latency_decay.png)
+
+| latency | BTCUSDT adaptive vs take | BTCUSDT forecast value | ETHUSDT adaptive vs take | ETHUSDT forecast value |
+|---|---|---|---|---|
+| 0 ms | +0.16 (t = 11.2) | +0.08 (7.4) | +0.39 (5.9) | +0.22 (5.3) |
+| 10 ms | +0.15 (4.8) | +0.08 (2.6) | +0.41 (5.8) | +0.25 (5.5) |
+| 25 ms | +0.22 (10.8) | +0.14 (8.2) | +0.42 (5.6) | +0.27 (5.7) |
+| 50 ms | +0.13 (6.4) | +0.10 (5.1) | +0.23 (3.3) | +0.11 (2.3) |
+| 100 ms | +0.09 (4.2) | +0.06 (3.1) | +0.22 (3.5) | +0.02 (0.5) |
+| 250 ms | +0.06 (3.1) | +0.04 (2.1) | +0.18 (2.7) | +0.05 (1.3) |
+| 500 ms | +0.06 (3.2) | +0.05 (2.7) | +0.17 (2.9) | +0.05 (1.4) |
+
+(bps, per-parent t-stat in brackets.)
+
+* Up to 25 ms the gap does not shrink. Both symbols are highest at 25 ms
+  rather than at 0 ms. I have not found the reason, and with 4 to 5 segments
+  per symbol the shape below 50 ms may be noise.
+* Between 25 and 100 ms the gap roughly halves on both symbols. Most of the
+  drop is the forecast losing value: the forecast looks 5 book updates ahead
+  (about half a second on the 100 ms depth stream), so a 100 ms delay uses
+  up a large part of it.
+* At 250 to 500 ms the gap over market orders is still positive
+  (t ≈ 3) on both symbols, while the forecast's own value is small and, on
+  ETHUSDT, not significant. What is left at high latency comes mostly from
+  the strategy's rules, not from the forecast.
+
+Table: `results/latency/latency_decay.csv`.
 
 ## Quick start
 
@@ -154,6 +211,8 @@ python scripts/09_block_bootstrap.py --per-parent results/holdout/per_parent.csv
 python scripts/10_fees_and_dollars.py --raw-dir data/raw/holdout --min-minutes 30
 python scripts/11_cancel_bounds.py --raw-dir data/raw/holdout --out results/holdout/cancel_bounds.csv
 python scripts/12_second_symbol.py --raw-dir data/raw/eth          # pre-registered ETHUSDT rerun
+python scripts/13_eth_robustness.py --raw-dir data/raw/eth         # bootstrap, fees, cancel bounds on ETH
+python scripts/14_latency_decay.py --btc-dir data/raw/holdout --eth-dir data/raw/eth  # edge vs latency
 
 # tests
 python -m pytest tests/ -q
@@ -484,6 +543,8 @@ scripts/06_live_study.py  run the study on every recorded segment and pool it
 scripts/07_leakage_checks.py  lag / shuffle / delay / placebo checks
 scripts/08_holdout_test.py    pre-registered holdout test (frozen by holdout/)
 scripts/12_second_symbol.py   the same test on ETHUSDT (holdout/ETH_PLAN.md)
+scripts/13_eth_robustness.py  steps 9 to 11 on the ETHUSDT test segments
+scripts/14_latency_decay.py   edge vs latency (0 to 500 ms) on both test sets
 results/                  metrics CSVs + per-fill/per-parent ledgers
 results/live/             pooled live-data results and leakage checks
 reports/figures/          six diagnostic figures (live/ for the pooled run)
