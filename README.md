@@ -606,8 +606,9 @@ tests/                    unit + integration tests
 * The live results cover about 7.5 hours of BTCUSDT from one evening and
   night (2.4 h dev, 5 h holdout) and 4 hours of ETHUSDT from one morning.
   That is enough for the paired t-stats to mean something, but it is two
-  short windows; recordings across days and busier sessions are the next
-  step.
+  short windows. A pre-registered one-week test on both symbols, in the
+  Asian session and around the US equity open, is recording 8 to 14 Dec
+  2026 ([`holdout/MULTIDAY_PLAN.md`](holdout/MULTIDAY_PLAN.md)).
   The synthetic results come from one seed and one 200-parent schedule.
 * Each session's model is fit on its first half and backtested on its second
   half, so there is no refitting and no data shared across the split. The
