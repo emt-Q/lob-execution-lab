@@ -3,6 +3,11 @@ name: record-live-data
 # Records Binance public L2 data (diff depth + trades) in hourly, sequence-
 # validated segments and uploads them as a workflow artifact. Run it from the
 # Actions tab or `gh workflow run record-live-data.yml`.
+#
+# The schedule records BTCUSDT and ETHUSDT twice a day for the multi-day test
+# (holdout/MULTIDAY_PLAN.md): about 01:00 UTC (Asian session) and 13:00 UTC
+# (covers the 14:30 UTC US equity open). Scheduled runs only record between
+# 2026-12-08 and 2026-12-14 UTC; outside that they stop at the date check.
 
 on:
   workflow_dispatch:
@@ -15,32 +20,53 @@ on:
         default: "BTCUSDT"
       ref:
         description: "Branch or tag whose recorder to use"
-        default: "feat/live-binance-data"
+        default: "main"
+  schedule:
+    - cron: "0 1 * * *"
+    - cron: "0 13 * * *"
 
 jobs:
   record:
     runs-on: ubuntu-latest
     timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        symbol: ${{ fromJSON(github.event_name == 'schedule' && '["BTCUSDT","ETHUSDT"]' || format('["{0}"]', inputs.symbol)) }}
     steps:
+      - name: Date check (scheduled runs only)
+        id: window
+        run: |
+          today=$(date -u +%Y%m%d)
+          if [ "${{ github.event_name }}" = "schedule" ] && { [ "$today" -lt 20261208 ] || [ "$today" -gt 20261214 ]; }; then
+            echo "record=false" >> "$GITHUB_OUTPUT"
+            echo "outside the multi-day window, not recording"
+          else
+            echo "record=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v4
+        if: steps.window.outputs.record == 'true'
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ inputs.ref || github.ref }}
       - uses: actions/setup-python@v5
+        if: steps.window.outputs.record == 'true'
         with:
           python-version: "3.12"
-      - run: pip install "numpy>=2.0" requests websockets
+      - if: steps.window.outputs.record == 'true'
+        run: pip install "numpy>=2.0" requests websockets
       - name: Record
+        if: steps.window.outputs.record == 'true'
         run: >
           python data/binance_client.py
-          --symbol "${{ inputs.symbol }}"
-          --minutes "${{ inputs.minutes }}"
+          --symbol "${{ matrix.symbol }}"
+          --minutes "${{ inputs.minutes || '330' }}"
           --segment-minutes 60
           --out-dir data/raw/live
       - name: Upload segments
-        if: always()
+        if: always() && steps.window.outputs.record == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: live-l2-${{ inputs.symbol }}-${{ github.run_id }}
+          name: live-l2-${{ matrix.symbol }}-${{ github.run_id }}
           path: data/raw/live/*.jsonl
           retention-days: 30
           compression-level: 6
