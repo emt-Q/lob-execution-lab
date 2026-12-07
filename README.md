@@ -181,8 +181,9 @@ rather than testing it. At 0 and 100 ms it reproduces the numbers above.
 (bps, per-parent t-stat in brackets.)
 
 * Up to 25 ms the gap does not shrink. Both symbols are highest at 25 ms
-  rather than at 0 ms. I have not found the reason, and with 4 to 5 segments
-  per symbol the shape below 50 ms may be noise.
+  rather than at 0 ms, and part of that is a simulator artifact (next
+  section), so read the curve below 50 ms as "no measurable decay", not as
+  a gain from latency.
 * Between 25 and 100 ms the gap roughly halves on both symbols. Most of the
   drop is the forecast losing value: the forecast looks 5 book updates ahead
   (about half a second on the 100 ms depth stream), so a 100 ms delay uses
@@ -193,6 +194,42 @@ rather than testing it. At 0 and 100 ms it reproduces the numbers above.
   the strategy's rules, not from the forecast.
 
 Table: `results/latency/latency_decay.csv`.
+
+### Why the gap peaks at 25 ms: a simulator artifact
+
+Strategies decide only on depth updates, which arrive about every 100 ms.
+Between two updates the simulated book changes only through trade prints,
+which can remove liquidity but never add it. An order sent at a depth update
+that arrives 2L later, with 2L under ~100 ms, therefore meets a book that is
+never thicker and often thinner than the real one. The market-order baseline
+sends the whole parent at once and walks the most levels, so it is hit
+hardest. `scripts/15_latency_bump.py` splits the gap into its sides:
+
+| | BTCUSDT 0 → 25 ms | ETHUSDT 0 → 25 ms |
+|---|---|---|
+| market-order shortfall | +0.030 bps | +0.030 bps |
+| market-order parents whose shortfall changed at all | 13% | 21% |
+| ...of those, share that got worse | 98% | 94% |
+| adaptive shortfall | −0.033 bps | −0.004 bps |
+| change in the gap | +0.064 bps | +0.032 bps |
+
+A delayed market order whose cost changes almost always gets worse, which is
+what a book that only loses liquidity between snapshots would do. On ETHUSDT
+this accounts for nearly all of the bump; on BTCUSDT for about half. The
+other half, the adaptive strategy getting cheaper at 25 ms on BTCUSDT, comes
+from a minority of parents improving a lot while slightly more than half get
+a little worse, and this check does not explain it.
+
+Once 2L reaches the update interval (L ≥ 50 ms) the order lands after the
+next depth update and the artifact stops. From there the market-order
+baseline is cheaper than at 0 ms (0.12 vs 0.21 bps on BTCUSDT at 100 ms),
+possibly because liquidity refills after the moments parents start in; I
+have not tested that. Either way it does not inflate the pre-registered
+results: at 0 ms orders meet the freshly updated book, and at 100 ms the
+baseline is cheaper, not dearer, than at 0 ms. Modelling sub-100 ms latency
+properly would need a faster depth stream or order-level data. Tables:
+`results/latency/bump_decomposition.csv`, per-parent data
+`results/latency/per_parent.csv`.
 
 ## Quick start
 
@@ -213,6 +250,7 @@ python scripts/11_cancel_bounds.py --raw-dir data/raw/holdout --out results/hold
 python scripts/12_second_symbol.py --raw-dir data/raw/eth          # pre-registered ETHUSDT rerun
 python scripts/13_eth_robustness.py --raw-dir data/raw/eth         # bootstrap, fees, cancel bounds on ETH
 python scripts/14_latency_decay.py --btc-dir data/raw/holdout --eth-dir data/raw/eth  # edge vs latency
+python scripts/15_latency_bump.py --per-parent results/latency/per_parent.csv     # the 25 ms artifact
 
 # tests
 python -m pytest tests/ -q
@@ -545,6 +583,7 @@ scripts/08_holdout_test.py    pre-registered holdout test (frozen by holdout/)
 scripts/12_second_symbol.py   the same test on ETHUSDT (holdout/ETH_PLAN.md)
 scripts/13_eth_robustness.py  steps 9 to 11 on the ETHUSDT test segments
 scripts/14_latency_decay.py   edge vs latency (0 to 500 ms) on both test sets
+scripts/15_latency_bump.py    why the gap peaks at 25 ms (simulator artifact)
 results/                  metrics CSVs + per-fill/per-parent ledgers
 results/live/             pooled live-data results and leakage checks
 reports/figures/          six diagnostic figures (live/ for the pooled run)
@@ -557,7 +596,10 @@ tests/                    unit + integration tests
   queue inference uses aggregate levels plus the stated pro-rata cancellation
   rule. A production matcher needs order-level (L3) data.
 * Latency is modeled as a fixed symmetric one-way delay; real latency is
-  jittery and venue/co-location dependent.
+  jittery and venue/co-location dependent. With a 100 ms depth stream the
+  book between updates can only lose liquidity, so round trips under
+  ~100 ms make market orders look slightly too expensive (see "Why the gap
+  peaks at 25 ms").
 * Fees use Binance spot VIP-0 rates (maker = taker = 10 bps); override with
   the `MAKER_FEE_BPS` / `TAKER_FEE_BPS` environment variables. Slippage from
   walking multiple levels is modeled from the reconstructed depth.
