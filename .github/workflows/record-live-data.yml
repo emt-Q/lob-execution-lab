@@ -5,7 +5,7 @@ name: record-live-data
 # Actions tab or `gh workflow run record-live-data.yml`.
 #
 # The schedule records BTCUSDT and ETHUSDT twice a day for the multi-day test
-# (holdout/MULTIDAY_PLAN.md): about 01:00 UTC (Asian session) and 13:00 UTC
+# (holdout/MULTIDAY_PLAN.md): about 01:17 UTC (Asian session) and 13:17 UTC
 # (covers the 14:30 UTC US equity open). Scheduled runs only record between
 # 2026-12-08 and 2026-12-14 UTC; outside that they stop at the date check.
 
@@ -22,8 +22,8 @@ on:
         description: "Branch or tag whose recorder to use"
         default: "main"
   schedule:
-    - cron: "0 1 * * *"
-    - cron: "0 13 * * *"
+    - cron: "17 1 * * *"
+    - cron: "17 13 * * *"
 
 jobs:
   record:

@@ -68,3 +68,13 @@ windows separately, and per day.
   fix and a re-freeze go in their own commit and the README says so.
 * A failure is a finding: it would mean the edge depends on the regime of
   the first recordings.
+
+## Amendment, 8 Dec 2026 07:10 UTC (before any data for this test was recorded)
+
+GitHub did not start the first scheduled run (01:00 UTC on 8 Dec): there is
+no run of any kind for it. GitHub warns that scheduled runs at the top of the
+hour can be delayed or dropped under load, so both schedules move to 17
+minutes past the hour (about 01:17 and 13:17 UTC). Nothing else changes. The
+missed Asian window is not replaced by a hand-started run, so 8 Dec has at
+most one window; the per-day check still counts 8 Dec as a day if any of its
+segments qualify.
