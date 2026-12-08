@@ -78,3 +78,18 @@ minutes past the hour (about 01:17 and 13:17 UTC). Nothing else changes. The
 missed Asian window is not replaced by a hand-started run, so 8 Dec has at
 most one window; the per-day check still counts 8 Dec as a day if any of its
 segments qualify.
+
+## Correction, 8 Dec 2026 16:15 UTC (no data for this test downloaded or looked at)
+
+The amendment above was wrong about one thing: the 01:00 UTC run was not
+dropped but delayed. GitHub started it at 11:23 UTC on 8 Dec (run
+48049358167, both symbols), and it records until about 16:54 UTC, so it
+covers the US equity open. It was started by the schedule, so it counts
+under the data rules above like any other scheduled run. The fix moving the
+schedule to :17 was merged at 16:09 UTC, after 13:17, so there is no second
+run on 8 Dec.
+
+The window label in `scripts/16_multiday_test.py` goes by each segment's
+start hour (before 12:00 UTC is "asia", otherwise "us_open"), so this run's
+first hourly segment is labelled "asia" although it is the European morning.
+The window table is descriptive only and is not used by any test.
