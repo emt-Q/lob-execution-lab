@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import re
 import sys
 from datetime import datetime, timezone
@@ -49,22 +50,45 @@ def _holdout_module():
     return mod
 
 
+def _last_event_ms(path: Path) -> int:
+    """Exchange time of the last record in a segment file (reads only its tail)."""
+    with open(path, "rb") as fh:
+        fh.seek(0, 2)
+        fh.seek(max(0, fh.tell() - 1_000_000))
+        last = fh.read().rstrip(b"\n").rsplit(b"\n", 1)[-1]
+    rec = json.loads(last)
+    return int(rec.get("ts") or rec["data"]["E"])
+
+
 def segment_files(raw_dir: Path, symbol: str) -> list[tuple[Path, datetime]]:
-    """Files for `symbol` whose name says they start inside the window."""
+    """Files for `symbol` whose name says they start inside the window.
+
+    If two recordings cover the same time (for example a late scheduled run
+    on top of the relay), a segment that starts before the previous kept
+    segment ends is dropped, so no stretch of market time is counted twice.
+    """
     lo = datetime.fromisoformat(START_UTC.replace("Z", "+00:00"))
     hi = datetime.fromisoformat(END_UTC.replace("Z", "+00:00"))
-    out = {}
+    found = {}
     for f in raw_dir.rglob("*.jsonl"):
         m = NAME.match(f.name)
         if not m or m["sym"].upper() != symbol:
             continue
         start = datetime.strptime(m["ts"], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
         if lo <= start < hi:
-            out.setdefault(f.name, (f, start))      # same segment in two folders: once
-    return sorted(out.values(), key=lambda x: x[1])
+            found.setdefault(f.name, (f, start))    # same segment in two folders: once
+    kept, last_end_ms = [], 0
+    for f, start in sorted(found.values(), key=lambda x: x[1]):
+        if start.timestamp() * 1000 < last_end_ms:
+            print(f"skip {f.name}: overlaps an earlier segment")
+            continue
+        kept.append((f, start))
+        last_end_ms = _last_event_ms(f)
+    return kept
 
 
 def window(start: datetime) -> str:
+    """Descriptive label only: 00:00-11:59 UTC "asia", 12:00-23:59 "us_open"."""
     return "asia" if start.hour < 12 else "us_open"
 
 

@@ -4,69 +4,89 @@ name: record-live-data
 # validated segments and uploads them as a workflow artifact. Run it from the
 # Actions tab or `gh workflow run record-live-data.yml`.
 #
-# The schedule records BTCUSDT and ETHUSDT twice a day for the multi-day test
-# (holdout/MULTIDAY_PLAN.md): about 01:17 UTC (Asian session) and 13:17 UTC
-# (covers the 14:30 UTC US equity open). Scheduled runs only record between
-# 2026-12-08 and 2026-12-14 UTC; outside that they stop at the date check.
+# Relay mode (relay=true) is for the multi-day test (holdout/MULTIDAY_PLAN.md):
+# when a run finishes it starts the next run for the same symbol, so the
+# recording is continuous without depending on GitHub's scheduler, which
+# started runs hours late or not at all. The relay stops on its own at
+# 2026-12-15 00:00 UTC: each run records at most until then, and no run is
+# started after it. Cancelling a run stops that symbol's relay.
 
 on:
   workflow_dispatch:
     inputs:
       minutes:
         description: "Recording length in minutes (job limit is 6 hours)"
-        default: "330"
+        default: "340"
       symbol:
         description: "Binance symbol"
         default: "BTCUSDT"
       ref:
         description: "Branch or tag whose recorder to use"
         default: "main"
-  schedule:
-    - cron: "17 1 * * *"
-    - cron: "17 13 * * *"
+      relay:
+        description: "Start the next run when this one ends, until 2026-12-15 00:00 UTC"
+        default: "false"
+
+permissions:
+  contents: read
+  actions: write          # relay: start the next run
+
+env:
+  RELAY_END: "2026-12-15T00:00:00Z"
 
 jobs:
   record:
     runs-on: ubuntu-latest
-    timeout-minutes: 355
-    strategy:
-      fail-fast: false
-      matrix:
-        symbol: ${{ fromJSON(github.event_name == 'schedule' && '["BTCUSDT","ETHUSDT"]' || format('["{0}"]', inputs.symbol)) }}
+    timeout-minutes: 358
     steps:
-      - name: Date check (scheduled runs only)
-        id: window
+      - name: Recording length
+        id: plan
         run: |
-          today=$(date -u +%Y%m%d)
-          if [ "${{ github.event_name }}" = "schedule" ] && { [ "$today" -lt 20261208 ] || [ "$today" -gt 20261214 ]; }; then
-            echo "record=false" >> "$GITHUB_OUTPUT"
-            echo "outside the multi-day window, not recording"
-          else
-            echo "record=true" >> "$GITHUB_OUTPUT"
+          minutes="${{ inputs.minutes }}"
+          if [ "${{ inputs.relay }}" = "true" ]; then
+            left=$(( ( $(date -u -d "$RELAY_END" +%s) - $(date -u +%s) ) / 60 - 2 ))
+            if [ "$left" -lt 30 ]; then
+              echo "record=false" >> "$GITHUB_OUTPUT"
+              echo "relay window over, not recording"
+              exit 0
+            fi
+            [ "$left" -lt "$minutes" ] && minutes="$left"
           fi
+          echo "record=true" >> "$GITHUB_OUTPUT"
+          echo "minutes=$minutes" >> "$GITHUB_OUTPUT"
+          echo "recording $minutes minutes"
       - uses: actions/checkout@v4
-        if: steps.window.outputs.record == 'true'
+        if: steps.plan.outputs.record == 'true'
         with:
-          ref: ${{ inputs.ref || github.ref }}
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-python@v5
-        if: steps.window.outputs.record == 'true'
+        if: steps.plan.outputs.record == 'true'
         with:
           python-version: "3.12"
-      - if: steps.window.outputs.record == 'true'
+      - if: steps.plan.outputs.record == 'true'
         run: pip install "numpy>=2.0" requests websockets
       - name: Record
-        if: steps.window.outputs.record == 'true'
+        if: steps.plan.outputs.record == 'true'
         run: >
           python data/binance_client.py
-          --symbol "${{ matrix.symbol }}"
-          --minutes "${{ inputs.minutes || '330' }}"
+          --symbol "${{ inputs.symbol }}"
+          --minutes "${{ steps.plan.outputs.minutes }}"
           --segment-minutes 60
           --out-dir data/raw/live
       - name: Upload segments
-        if: always() && steps.window.outputs.record == 'true'
+        if: always() && steps.plan.outputs.record == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: live-l2-${{ matrix.symbol }}-${{ github.run_id }}
+          name: live-l2-${{ inputs.symbol }}-${{ github.run_id }}
           path: data/raw/live/*.jsonl
           retention-days: 30
           compression-level: 6
+      - name: Start the next relay run
+        if: "!cancelled() && inputs.relay == 'true' && steps.plan.outputs.record == 'true'"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh workflow run record-live-data.yml --repo "${{ github.repository }}"
+          --ref "${{ github.ref_name }}"
+          -f symbol="${{ inputs.symbol }}" -f minutes="${{ inputs.minutes }}"
+          -f ref="${{ inputs.ref }}" -f relay=true
