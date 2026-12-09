@@ -93,3 +93,27 @@ The window label in `scripts/16_multiday_test.py` goes by each segment's
 start hour (before 12:00 UTC is "asia", otherwise "us_open"), so this run's
 first hourly segment is labelled "asia" although it is the European morning.
 The window table is descriptive only and is not used by any test.
+
+## Amendment, 9 Dec 2026 07:15 UTC (no data for this test downloaded or looked at)
+
+GitHub's scheduler is not reliable enough for this test. The 8 Dec 01:00
+run started 10 hours late, and the 9 Dec 01:17 run had not started six hours
+after its time. From now on the recording is continuous instead of two
+windows a day:
+
+* The `record-live-data` workflow runs in relay mode for each symbol: when a
+  run ends (after about 340 minutes, so each run's last hourly segment is
+  about 40 minutes and passes the 30-minute rule) it starts the next run
+  itself. The schedule is removed. The relay stops at 2026-12-15 00:00 UTC.
+* Data rule, unchanged in substance: every segment that starts in the week
+  and meets the holdout rules counts, whichever run (scheduled, relay, or
+  the relay's first run per symbol, started by hand once to begin the chain)
+  recorded it. No other hand-started runs are planned; any would be listed
+  in the README.
+* New overlap rule in `scripts/16_multiday_test.py`: if two recordings cover
+  the same time (for example a delayed scheduled run firing on top of the
+  relay), a segment that starts before the previous kept segment ends is
+  dropped, so no market time is counted twice.
+* The tests, the pass rule and the per-day check do not change. The window
+  table stays descriptive, now with each day split at 12:00 UTC ("asia"
+  before, "us_open" after).
