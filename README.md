@@ -2,16 +2,53 @@
 
 [![tests](https://github.com/emt-Q/lob-execution-lab/actions/workflows/tests.yml/badge.svg)](https://github.com/emt-Q/lob-execution-lab/actions/workflows/tests.yml)
 
+## At a glance
+
+**Question.** When you have to buy or sell a fixed amount within a short
+deadline, can a short-horizon order-flow forecast make the trade cheaper
+than sending market orders right away, and does posting limit orders help?
+
+**Answer, from pre-registered tests on live Binance L2 data** (plan, code
+hashes and pass rules committed before the data existed; each test run once):
+
+| shortfall saved vs. market orders | BTCUSDT, 5 h holdout | ETHUSDT, 4 h second symbol |
+|---|---|---|
+| adaptive strategy, 0 ms latency | **+0.16 bps** (t = 11.2) | **+0.39 bps** (t = 5.9) |
+| adaptive strategy, 100 ms latency | **+0.09 bps** (t = 4.2) | **+0.22 bps** (t = 3.5) |
+| part due to the forecast, 0 ms | +0.08 bps (t = 7.4) | +0.22 bps (t = 5.3) |
+
+* The edge comes from **timing market orders**, not from resting orders:
+  under 3% of the quantity fills passively, and joining the best quote is
+  worse than taking because resting orders fill mostly when the price is
+  about to move against them.
+* It fades with latency, mostly because the forecast (about half a second
+  ahead) goes stale:
+
+![shortfall saved vs latency](docs/latency_decay.png)
+
+**Limits, stated up front.** The saving at 0 ms is $0.48 (BTC) and $1.08 (ETH)
+on a ~$28,000–30,000 parent order, far below the 10 bps taker fee, so this is research
+on execution cost, not a profitable strategy. The data is ~11.5 hours from
+two windows; a pre-registered one-week test on both symbols is recording
+8–14 Dec 2026 ([plan](holdout/MULTIDAY_PLAN.md)). The simulator works from
+100 ms L2 snapshots, not order-level data. Results that came out weaker or
+wrong are reported in place: the forecast's own value at 100 ms is
+not significant on ETHUSDT (t = 0.5), and a peak in the latency curve turned out to be a simulator
+artifact.
+
+## What it does
+
 An execution backtest built for Binance public L2 data
-(`BTCUSDT`). The project reconstructs a tick-by-tick limit order book,
+(`BTCUSDT`, `ETHUSDT`). The project reconstructs a tick-by-tick limit order book,
 simulates **FIFO queue positions with partial fills, cancellations, latency
 and quote replacement**, predicts short-horizon mid-price moves from
 order-flow signals, and compares four execution strategies across a latency
 ladder.
 
-> **Data:** live Binance `BTCUSDT` L2 data: 2.4 hours used for development
+> **Data:** live Binance L2 data: `BTCUSDT`, 2.4 hours used for development
 > (3 sessions, 30 Nov 2026) and 5 more hours held out for a pre-registered
-> test (1 Dec 2026), plus a deterministic synthetic stream
+> test (1 Dec 2026); `ETHUSDT`, 4 hours for a pre-registered second-symbol
+> test (3 Dec 2026); plus a deterministic synthetic stream
 > (`data/synthetic.py`) in the same schema that the pipeline is checked on.
 
 > The point of this project is **not** a high Sharpe ratio. It is to answer:
