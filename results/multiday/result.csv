@@ -1,0 +1,7 @@
+symbol,test,latency_ms,n_parents,n_segments,mean_bps,t_stat,segments_positive,passed,passes_bonferroni
+BTCUSDT,M1 adaptive beats take,0,29879,150,0.18575725541326688,5.451200335403855,146,True,True
+BTCUSDT,M2 adaptive beats take,100,29999,150,0.15013336331058066,29.69634063912253,148,True,True
+BTCUSDT,M3 forecast adds value,0,29879,150,0.05648131478434588,1.661894067152902,144,False,False
+ETHUSDT,M1 adaptive beats take,0,29948,150,0.4470131228038037,61.959309802593275,150,True,True
+ETHUSDT,M2 adaptive beats take,100,29997,150,0.2874832551748102,32.98809651327321,149,True,True
+ETHUSDT,M3 forecast adds value,0,29948,150,0.22084276216494222,38.17961855465553,150,True,True
