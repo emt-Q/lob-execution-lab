@@ -17,6 +17,13 @@ hashes and pass rules committed before the data existed; each test run once):
 | adaptive strategy, 100 ms latency | **+0.09 bps** (t = 4.2) | **+0.22 bps** (t = 3.5) |
 | part due to the forecast, 0 ms | +0.08 bps (t = 7.4) | +0.22 bps (t = 5.3) |
 
+A pre-registered **one-week test** (8–14 Dec 2026, ~141 hours and ~30,000
+parents per symbol) then passed 5 of its 6 tests: adaptive beat market
+orders on both symbols at 0 and 100 ms (BTC +0.19 / +0.15 bps, ETH +0.45 /
++0.29 bps, all t ≥ 5). The BTCUSDT forecast test failed (t = 1.7); four
+parents hit by a simulator artifact decide that result
+([details](#one-week-test-814-dec-2026-pre-registered)).
+
 * The edge comes from **timing market orders**, not from resting orders:
   under 3% of the quantity fills passively, and joining the best quote is
   worse than taking because resting orders fill mostly when the price is
@@ -28,13 +35,12 @@ hashes and pass rules committed before the data existed; each test run once):
 
 **Limits, stated up front.** The saving at 0 ms is $0.48 (BTC) and $1.08 (ETH)
 on a ~$28,000–30,000 parent order, far below the 10 bps taker fee, so this is research
-on execution cost, not a profitable strategy. The data is ~11.5 hours from
-two windows; a pre-registered one-week test on both symbols is recording
-8–14 Dec 2026 ([plan](holdout/MULTIDAY_PLAN.md)). The simulator works from
+on execution cost, not a profitable strategy. Most of the data is one week in
+December 2026 on one venue. The simulator works from
 100 ms L2 snapshots, not order-level data. Results that came out weaker or
 wrong are reported in place: the forecast's own value at 100 ms is
-not significant on ETHUSDT (t = 0.5), and a peak in the latency curve turned out to be a simulator
-artifact.
+not significant on ETHUSDT (t = 0.5), a peak in the latency curve turned out to be a simulator
+artifact, and the BTCUSDT forecast test failed in the one-week test.
 
 ## What it does
 
@@ -195,6 +201,65 @@ gap over market orders on ETHUSDT therefore comes mostly from the strategy's
 rules rather than from the forecast. Tables: `results/eth/bootstrap.csv`,
 `results/eth/fees_and_dollars*.csv`, `results/eth/cancel_bounds.csv`.
 
+## One-week test, 8–14 Dec 2026 (pre-registered)
+
+[`holdout/MULTIDAY_PLAN.md`](holdout/MULTIDAY_PLAN.md) fixed the data window,
+the tests and a per-day check before any of this data was recorded; its
+dated amendments (schedule moved, then replaced by a self-starting relay,
+and an overlap rule) were all made before any of it was downloaded.
+GitHub's scheduler started the first run 10 hours late, so 8 Dec has one
+5.5-hour window; from 9 Dec 06:53 UTC to 14 Dec 23:58 UTC the relay
+recorded both symbols without a break. `scripts/16_multiday_test.py` was run
+once on all of it: **150 hourly segments per symbol, about 141 hours each,
+~30,000 paired parent orders**. Three short segments from 8 Dec fell under
+the 30-minute rule; no segments overlapped.
+
+| test | BTCUSDT | ETHUSDT |
+|---|---|---|
+| M1 adaptive beats market orders, 0 ms | +0.19 bps, t = 5.5, 146/150 segments > 0 ✓ | +0.45 bps, t = 62.0, 150/150 ✓ |
+| M2 adaptive beats market orders, 100 ms | +0.15 bps, t = 29.7, 148/150 ✓ | +0.29 bps, t = 33.0, 149/150 ✓ |
+| M3 the forecast adds value, 0 ms | +0.06 bps, t = 1.7, 144/150 **✗ failed** | +0.22 bps, t = 38.2, 150/150 ✓ |
+
+**Five of the six tests passed; BTCUSDT M3 failed.** The five that passed
+also clear the Bonferroni level for six tests (t ≥ 2.64). The per-day check
+passed for both: M1 was positive on 6 of 7 days for BTCUSDT and 7 of 7 for
+ETHUSDT. On ETHUSDT the gap is about the same as in the 4-hour test
+(+0.45 vs. +0.39 bps at 0 ms); on BTCUSDT the 100 ms gap is larger than in
+the holdout (+0.15 vs. +0.09 bps).
+
+### Why BTCUSDT M3 failed (post hoc, not part of the test)
+
+The BTCUSDT result looks odd: M1 is positive in 146 of 150 segments but its
+t-stat is only 5.5, against 29.7 at 100 ms, and 12 Dec is the one day with a
+negative M1. A handful of parents explain it. In one (12 Dec, segment
+08:40, parent 147) the adaptive strategy's shortfall is exactly 1000 bps
+while market orders cost 0.001 bps. Tracing it: right after a depth update,
+188 sell prints totalling 12.5 BTC arrived within 41 ms. Between depth
+updates the simulated book can only lose liquidity (the artifact described
+under the latency curve), so those prints removed every simulated bid except
+a stray order 10% below the mid, while real trades kept printing near the
+mid. The parent's deadline is counted in events, so it passed inside the
+burst, and its final market order sold into that stray bid.
+
+`scripts/17_multiday_outliers.py` shows how much a few such parents matter.
+Leaving out parents whose shortfall in any strategy exceeds a cut-off:
+
+| cut-off | BTC parents left out (0 ms) | BTC M1 | BTC M3 | ETH M3 |
+|---|---|---|---|---|
+| none (the test) | 0 of 29,879 | +0.19, t = 5.5 | +0.06, t = 1.7 | +0.22, t = 38.2 |
+| 100 bps | 4 | +0.22, t = 43.6 | +0.09, t = 20.7 | +0.22, t = 38.2 |
+| 50 bps | 8 | +0.23, t = 54.1 | +0.10, t = 28.3 | +0.22, t = 38.2 |
+| 20 bps | 11 | +0.23, t = 55.3 | +0.10, t = 29.3 | +0.22, t = 38.2 |
+
+Four parents out of nearly 30,000 decide whether BTCUSDT M3 passes. That is
+an explanation, not a rescue: the pre-registered result stays a failure, and
+any cleaned-up version would need a simulator fix (letting the book refill
+between depth updates, or a deadline in time rather than in events) and a
+new pre-registered test. Some other artifacts hit all three strategies
+equally (for example a BTCUSDT parent at 1220 bps in all three) and cancel
+in the paired gaps. Tables: `results/multiday/result.csv`, `by_day.csv`,
+`by_window.csv`, `outlier_sensitivity.csv`, `outliers_over_100bps.csv`.
+
 ## How fast the edge decays with latency
 
 The pre-registered tests only looked at 0 and 100 ms.
@@ -288,6 +353,8 @@ python scripts/12_second_symbol.py --raw-dir data/raw/eth          # pre-registe
 python scripts/13_eth_robustness.py --raw-dir data/raw/eth         # bootstrap, fees, cancel bounds on ETH
 python scripts/14_latency_decay.py --btc-dir data/raw/holdout --eth-dir data/raw/eth  # edge vs latency
 python scripts/15_latency_bump.py --per-parent results/latency/per_parent.csv     # the 25 ms artifact
+python scripts/16_multiday_test.py --raw-dir data/raw/multiday     # pre-registered one-week test
+python scripts/17_multiday_outliers.py                               # post-hoc outlier check
 
 # tests
 python -m pytest tests/ -q
@@ -621,6 +688,8 @@ scripts/12_second_symbol.py   the same test on ETHUSDT (holdout/ETH_PLAN.md)
 scripts/13_eth_robustness.py  steps 9 to 11 on the ETHUSDT test segments
 scripts/14_latency_decay.py   edge vs latency (0 to 500 ms) on both test sets
 scripts/15_latency_bump.py    why the gap peaks at 25 ms (simulator artifact)
+scripts/16_multiday_test.py   pre-registered one-week test (holdout/MULTIDAY_PLAN.md)
+scripts/17_multiday_outliers.py  post-hoc: the parents behind the one failed test
 results/                  metrics CSVs + per-fill/per-parent ledgers
 results/live/             pooled live-data results and leakage checks
 reports/figures/          six diagnostic figures (live/ for the pooled run)
@@ -643,9 +712,8 @@ tests/                    unit + integration tests
 * The live results cover about 7.5 hours of BTCUSDT from one evening and
   night (2.4 h dev, 5 h holdout) and 4 hours of ETHUSDT from one morning.
   That is enough for the paired t-stats to mean something, but it is two
-  short windows. A pre-registered one-week test on both symbols, in the
-  Asian session and around the US equity open, is recording 8 to 14 Dec
-  2026 ([`holdout/MULTIDAY_PLAN.md`](holdout/MULTIDAY_PLAN.md)).
+  short windows. The one-week test adds about 141 hours per symbol
+  (8 to 14 Dec 2026), still one venue and one month.
   The synthetic results come from one seed and one 200-parent schedule.
 * Each session's model is fit on its first half and backtested on its second
   half, so there is no refitting and no data shared across the split. The
