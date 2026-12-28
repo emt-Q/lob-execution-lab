@@ -25,9 +25,10 @@ parents hit by a simulator artifact decide that result
 ([details](#one-week-test-814-dec-2026-pre-registered)).
 
 * The edge comes from **timing market orders**, not from resting orders:
-  under 3% of the quantity fills passively, and joining the best quote is
-  worse than taking because resting orders fill mostly when the price is
-  about to move against them.
+  under 3% of the quantity fills passively in the simulator (it undercounts
+  these, see the limits below), and joining the best quote is worse than
+  taking because resting orders fill mostly when the price is about to move
+  against them.
 * It fades with latency, mostly because the forecast (about half a second
   ahead) goes stale:
 
@@ -35,8 +36,10 @@ parents hit by a simulator artifact decide that result
 
 **Limits, stated up front.** The saving at 0 ms is $0.48 (BTC) and $1.08 (ETH)
 on a ~$28,000–30,000 parent order, far below the 10 bps taker fee, so this is research
-on execution cost, not a profitable strategy. Most of the data is one week in
-December 2026 on one venue. The simulator works from
+on execution cost, not a profitable strategy. The simulator misses some
+passive fills, and a first check says the gaps above are too large because of
+it ([details](#the-same-week-with-the-whole-book-post-hoc)). Most of the data
+is one week in December 2026 on one venue. The simulator works from
 100 ms L2 snapshots, not order-level data. Results that came out weaker or
 wrong are reported in place: the forecast's own value at 100 ms is
 not significant on ETHUSDT (t = 0.5), a peak in the latency curve turned out to be a simulator
@@ -234,12 +237,14 @@ t-stat is only 5.5, against 29.7 at 100 ms, and 12 Dec is the one day with a
 negative M1. A handful of parents explain it. In one (12 Dec, segment
 08:40, parent 147) the adaptive strategy's shortfall is exactly 1000 bps
 while market orders cost 0.001 bps. Tracing it: right after a depth update,
-188 sell prints totalling 12.5 BTC arrived within 41 ms. Between depth
-updates the simulated book can only lose liquidity (the artifact described
-under the latency curve), so those prints removed every simulated bid except
-a stray order 10% below the mid, while real trades kept printing near the
-mid. The parent's deadline is counted in events, so it passed inside the
-burst, and its final market order sold into that stray bid.
+188 sell prints totalling 12.5 BTC arrived within 41 ms. The simulator keeps
+only the best 50 price levels on each side, on BTCUSDT usually less than $10,
+and forgets whatever lies behind them until it next changes. The burst traded
+through all of them, so the only simulated bid left was a stray 0.001 BTC
+order 10% below the mid. The recorded stream still had about 2,400 bids at
+that moment, with 42 BTC within 10 bps of the mid. The parent's deadline is
+counted in events, so it passed inside the burst, and its final market order
+sold into that stray bid.
 
 `scripts/17_multiday_outliers.py` shows how much a few such parents matter.
 Leaving out parents whose shortfall in any strategy exceeds a cut-off:
@@ -253,12 +258,42 @@ Leaving out parents whose shortfall in any strategy exceeds a cut-off:
 
 Four parents out of nearly 30,000 decide whether BTCUSDT M3 passes. That is
 an explanation, not a rescue: the pre-registered result stays a failure, and
-any cleaned-up version would need a simulator fix (letting the book refill
-between depth updates, or a deadline in time rather than in events) and a
-new pre-registered test. Some other artifacts hit all three strategies
+any cleaned-up version needs a simulator fix (next section) and a new
+pre-registered test. Some other artifacts hit all three strategies
 equally (for example a BTCUSDT parent at 1220 bps in all three) and cancel
 in the paired gaps. Tables: `results/multiday/result.csv`, `by_day.csv`,
 `by_window.csv`, `outlier_sensitivity.csv`, `outliers_over_100bps.csv`.
+
+### The same week with the whole book (post hoc)
+
+`execution/backtester_v2.py` is the same engine on a book that starts from
+the recorded snapshot and never drops a level (`core/full_book.py`). It is a
+separate file because the original one is hashed by the pre-registered tests.
+`scripts/18_multiday_full_book.py` reruns the week with only the engine
+swapped:
+
+| | BTCUSDT, 50 levels (the test) | BTCUSDT, all levels | ETHUSDT, 50 levels (the test) | ETHUSDT, all levels |
+|---|---|---|---|---|
+| M1 | +0.19, t = 5.5 | +0.22, t = 54.1 | +0.45, t = 62.0 | +0.44, t = 69.2 |
+| M2 | +0.15, t = 29.7 | +0.15, t = 29.9 | +0.29, t = 33.0 | +0.28, t = 38.6 |
+| M3 | +0.06, t = 1.7 | +0.10, t = 29.9 | +0.22, t = 38.2 | +0.22, t = 37.9 |
+| largest shortfall at 0 ms | 1220 bps | 18 bps | 1000 bps | 47 bps |
+| parents some strategy never filled, 0 ms | 121 | 0 | 52 | 0 |
+
+The 12 Dec parent now costs 2.7 bps instead of 1000. On BTCUSDT at 0 ms that
+and a few parents like it make the difference; the other rows hardly move.
+This is not a second test. The week had been looked at before the fix was
+written, and the pre-registered BTCUSDT M3 stays a failure.
+
+**Still wrong: passive fills.** A resting order fills only when a trade
+prints at exactly its price. In a real market it would also fill when a trade
+goes through its price or the opposite quote reaches it, which is mostly when
+the price is moving against it. The adaptive strategy rests an order when the
+forecast is in its favour, so missing those fills flatters it, in both
+engines and in every test above, and the cancel bounds do not cover it. In a
+first check on the holdout and ETHUSDT test segments, adding those fills cuts
+the 0 ms gap by about a third on BTCUSDT and half on ETHUSDT, and takes away
+most of the forecast's part and of the 100 ms gap. That is the next change.
 
 ## How fast the edge decays with latency
 
@@ -355,6 +390,7 @@ python scripts/14_latency_decay.py --btc-dir data/raw/holdout --eth-dir data/raw
 python scripts/15_latency_bump.py --per-parent results/latency/per_parent.csv     # the 25 ms artifact
 python scripts/16_multiday_test.py --raw-dir data/raw/multiday     # pre-registered one-week test
 python scripts/17_multiday_outliers.py                               # post-hoc outlier check
+python scripts/18_multiday_full_book.py --raw-dir data/raw/multiday  # the same week with the whole book
 
 # tests
 python -m pytest tests/ -q
@@ -673,11 +709,13 @@ data/binance_client.py    live snapshot + WS recorder (public data)
 data/synthetic.py         deterministic LOB event generator, same schema
 data/loader.py            JSONL -> typed, time-ordered events
 core/orderbook.py         L2 book + Binance reconstruction validator
+core/full_book.py         L2 book that keeps every level
 features/features.py      OFI, QI, microprice, trade flow, vol, labels
 model/predictor.py        logistic + ridge models, chronological split
 execution/queue_model.py  FIFO blocks, partial fills, pro-rata cancels
 execution/strategies.py   the four strategies
-execution/backtester.py   event-driven engine with latency semantics
+execution/backtester.py   event-driven engine with latency semantics (frozen)
+execution/backtester_v2.py  the same engine with the snapshot and every level
 analysis/metrics.py       markouts, shortfall, adverse selection, PnL
 analysis/experiments.py   sweeps, condition/alpha analyses, figures
 scripts/                  numbered one-step pipeline scripts
@@ -690,6 +728,7 @@ scripts/14_latency_decay.py   edge vs latency (0 to 500 ms) on both test sets
 scripts/15_latency_bump.py    why the gap peaks at 25 ms (simulator artifact)
 scripts/16_multiday_test.py   pre-registered one-week test (holdout/MULTIDAY_PLAN.md)
 scripts/17_multiday_outliers.py  post-hoc: the parents behind the one failed test
+scripts/18_multiday_full_book.py  post-hoc: the same week with the whole book
 results/                  metrics CSVs + per-fill/per-parent ledgers
 results/live/             pooled live-data results and leakage checks
 reports/figures/          six diagnostic figures (live/ for the pooled run)
@@ -706,6 +745,9 @@ tests/                    unit + integration tests
   book between updates can only lose liquidity, so round trips under
   ~100 ms make market orders look slightly too expensive (see "Why the gap
   peaks at 25 ms").
+* Resting orders fill only on trades at exactly their own price, which
+  undercounts passive fills and flatters the adaptive strategy (see "The same
+  week with the whole book").
 * Fees use Binance spot VIP-0 rates (maker = taker = 10 bps); override with
   the `MAKER_FEE_BPS` / `TAKER_FEE_BPS` environment variables. Slippage from
   walking multiple levels is modeled from the reconstructed depth.
