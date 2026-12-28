@@ -78,6 +78,21 @@ class FullBook(OrderBook):
             return [(p, self.bids[p]) for p in self._bid_px[::-1][:n]]
         return [(p, self.asks[p]) for p in self._ask_px[:n]]
 
+    def qty_up_to(self, side: str, price: float) -> float:
+        """Quantity shown on `side` from its best price up to and including `price`."""
+        total = 0.0
+        if side == "bid":
+            for p in reversed(self._bid_px):
+                if p < price:
+                    break
+                total += self.bids[p]
+        else:
+            for p in self._ask_px:
+                if p > price:
+                    break
+                total += self.asks[p]
+        return total
+
     def walk(self, side: str, qty: float) -> tuple[float, list[tuple[float, float]], float]:
         """Same as `OrderBook.walk`, without sorting the whole book first."""
         book = self.asks if side == "buy" else self.bids
