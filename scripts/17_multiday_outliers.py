@@ -5,8 +5,9 @@ forecast's own value (M3) came out at t = 1.7. Its per-parent spread was
 dominated by a handful of parents where the adaptive strategy's shortfall was
 53 to 1000 bps. The largest was traced by hand (README): during a burst of
 188 sell prints (12.5 BTC) in 41 ms without a depth update, the simulated book,
-which can only lose liquidity between updates, ran out of bids except a stray
-order 10% below the mid, and the parent's deadline market order filled there.
+which keeps only the best 50 levels, ran out of bids except a stray order 10%
+below the mid, and the parent's deadline market order filled there. Step 18
+reruns the week with every level kept.
 
 This script does not change the test result. It shows how M1 to M3 move when
 parents whose shortfall in any strategy is beyond a cut-off are left out, for
