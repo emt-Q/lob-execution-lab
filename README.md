@@ -24,26 +24,40 @@ orders on both symbols at 0 and 100 ms (BTC +0.19 / +0.15 bps, ETH +0.45 /
 parents hit by a simulator artifact decide that result
 ([details](#one-week-test-814-dec-2026-pre-registered)).
 
-* The edge comes from **timing market orders**, not from resting orders:
-  under 3% of the quantity fills passively in the simulator (it undercounts
-  these, see the limits below), and joining the best quote is worse than
-  taking because resting orders fill mostly when the price is about to move
-  against them.
+**These numbers are too high.** The simulator filled a resting order only on
+trades at exactly its price and missed the fills that come when the market
+moves through it. With those added (post hoc,
+[details](#the-missing-passive-fills-post-hoc)):
+
+| bps saved, as tested → with the added fills | BTC, 5 h | ETH, 4 h | BTC, week | ETH, week |
+|---|---|---|---|---|
+| adaptive strategy, 0 ms | +0.16 → **+0.11** | +0.39 → **+0.17** | +0.19 → **+0.15** | +0.45 → **+0.29** |
+| adaptive strategy, 100 ms | +0.09 → **+0.01** (t = 0.8) | +0.22 → **+0.07** (t = 1.4) | +0.15 → **+0.04** | +0.29 → **+0.11** |
+| part due to the forecast, 0 ms | +0.08 → +0.02 to +0.04 | +0.22 → −0.02 to +0.04 | +0.06 → 0.00 to +0.03 | +0.22 → +0.02 to +0.08 |
+
+So the strategy still beats market orders at 0 ms, but by less than first
+reported. At 100 ms little is left, and the forecast's own part is small at
+0 ms and negative at 100 ms. One known bias in the strategy's favour is still
+in these numbers
+([what we take stays in the book](#still-wrong-what-we-take-stays-in-the-book)).
+
+* The edge comes from **timing market orders**, not from resting orders. With
+  the added fills 10 to 23% of the quantity fills passively, and that makes
+  the strategy worse, because resting orders fill mostly when the price is
+  moving against them.
 * It fades with latency, mostly because the forecast (about half a second
-  ahead) goes stale:
+  ahead) goes stale (this plot is without the added fills):
 
 ![shortfall saved vs latency](docs/latency_decay.png)
 
-**Limits, stated up front.** The saving at 0 ms is $0.48 (BTC) and $1.08 (ETH)
-on a ~$28,000–30,000 parent order, far below the 10 bps taker fee, so this is research
-on execution cost, not a profitable strategy. The simulator misses some
-passive fills, and a first check says the gaps above are too large because of
-it ([details](#the-same-week-with-the-whole-book-post-hoc)). Most of the data
-is one week in December 2026 on one venue. The simulator works from
-100 ms L2 snapshots, not order-level data. Results that came out weaker or
-wrong are reported in place: the forecast's own value at 100 ms is
-not significant on ETHUSDT (t = 0.5), a peak in the latency curve turned out to be a simulator
-artifact, and the BTCUSDT forecast test failed in the one-week test.
+**Limits, stated up front.** With the added fills the saving at 0 ms is about
+$0.3 (BTC) and $0.5 (ETH) on a ~$28,000–30,000 parent order, far below the
+10 bps taker fee, so this is research on execution cost, not a profitable
+strategy. Most of the data is one week in December 2026 on one venue. The
+simulator works from 100 ms L2 snapshots, not order-level data. Results that
+came out weaker or wrong are reported in place: the table above, a peak in the
+latency curve that turned out to be a simulator artifact, and the BTCUSDT
+forecast test that failed in the one-week test.
 
 ## What it does
 
@@ -83,9 +97,15 @@ ETHUSDT data was recorded, passed on 4 hours of ETHUSDT: **0.39 bps at 0 ms
 (t = 5.9)** and **0.22 bps at 100 ms (t = 3.5)**, ~800 paired parent orders,
 positive in all 4 segments. So the edge is not specific to BTCUSDT.
 
+**Correction.** Both tests ran on a simulator that misses some passive fills.
+With them added, 0.11 bps (t = 9.1) and 0.17 bps (t = 3.3) are left at 0 ms.
+At 100 ms, 0.01 bps (t = 0.8) and 0.07 bps (t = 1.4) are left, which these
+segments cannot tell from zero
+([details](#the-missing-passive-fills-post-hoc)). Everything else in this
+README is from the original simulator unless it says otherwise.
+
 On the 2.4 hours used for development the same gaps were 0.23 bps (t = 5.5)
-and 0.15 bps (t = 3.9), so the holdout edge is about a third smaller, which is
-the honest estimate to quote. Leakage checks (lagged features, shuffled
+and 0.15 bps (t = 3.9), so the holdout edge is about a third smaller. Leakage checks (lagged features, shuffled
 labels, a stale signal, a time-shuffled placebo) all behave the way a real
 signal should.
 
@@ -150,6 +170,9 @@ behind us (fewest). The adaptive strategy's maker share moves from 0.9% to
 gap, which fits the edge coming from when the strategy takes, not from
 resting orders getting filled. The forecast's own contribution stays at
 0.08 to 0.09 bps (t > 7) at 0 ms. Table: `results/holdout/cancel_bounds.csv`.
+Both extremes still fill us only on trades at our own price, so they do not
+cover [the missing passive fills](#the-missing-passive-fills-post-hoc), which
+matter much more.
 Per-parent numbers are in `results/holdout/`. The frozen code is commit
 `e95864f`; later changes to those files mean the script has to be run from
 that commit to reproduce this.
@@ -285,15 +308,62 @@ and a few parents like it make the difference; the other rows hardly move.
 This is not a second test. The week had been looked at before the fix was
 written, and the pre-registered BTCUSDT M3 stays a failure.
 
-**Still wrong: passive fills.** A resting order fills only when a trade
-prints at exactly its price. In a real market it would also fill when a trade
-goes through its price or the opposite quote reaches it, which is mostly when
-the price is moving against it. The adaptive strategy rests an order when the
-forecast is in its favour, so missing those fills flatters it, in both
-engines and in every test above, and the cancel bounds do not cover it. In a
-first check on the holdout and ETHUSDT test segments, adding those fills cuts
-the 0 ms gap by about a third on BTCUSDT and half on ETHUSDT, and takes away
-most of the forecast's part and of the 100 ms gap. That is the next change.
+### The missing passive fills (post hoc)
+
+In both engines a resting order fills only when a trade prints at exactly its
+price. In a real market it also fills when a trade goes through its price or
+the opposite quote reaches it, which is mostly when the price is moving
+against it. The adaptive strategy rests an order when the forecast is in its
+favour, so leaving those fills out flatters it.
+
+`execution/passive_fills.py` adds them at our limit price, for no more than
+the quantity that traded or was shown. One case is a judgement call: the
+opposite quote stops at exactly our price. "Touched" counts that as a fill,
+"passed" waits until the quote is beyond our price.
+`scripts/19_passive_fills.py` puts the segments of all three tests through
+both, on the whole book (bps, t in brackets; where one number is given the two
+versions agree to within 0.004 bps):
+
+| | BTC, 5 h holdout | ETH, 4 h | BTC, week | ETH, week |
+|---|---|---|---|---|
+| **adaptive vs. market orders, 0 ms** | | | | |
+| as tested | +0.16 (11.2) | +0.39 (5.9) | +0.19 (5.5) | +0.45 (62.0) |
+| with the added fills | +0.11 (9.1) | +0.17 (3.3) | +0.15 (43.6) | +0.29 (61.7) |
+| **adaptive vs. market orders, 100 ms** | | | | |
+| as tested | +0.09 (4.2) | +0.22 (3.5) | +0.15 (29.7) | +0.29 (33.0) |
+| with the added fills | +0.01 (0.8) | +0.07 (1.4) | +0.04 (11.7) | +0.11 (23.0) |
+| **value of the forecast, 0 ms** | | | | |
+| as tested | +0.08 (7.4) | +0.22 (5.3) | +0.06 (1.7) | +0.22 (38.2) |
+| passed | +0.04 (4.0) | +0.04 (1.3) | +0.03 (9.5) | +0.08 (20.0) |
+| touched | +0.02 (2.7) | −0.02 (−0.6) | −0.00 (−0.1) | +0.02 (4.8) |
+| **value of the forecast, 100 ms** (never a test) | | | | |
+| as tested | +0.06 (3.1) | +0.02 (0.5) | +0.08 (18.4) | +0.13 (18.0) |
+| passed | −0.00 (−0.3) | −0.06 (−1.7) | −0.02 (−5.0) | −0.02 (−5.4) |
+| touched | −0.01 (−0.8) | −0.08 (−2.2) | −0.03 (−8.3) | −0.05 (−11.7) |
+
+* At 0 ms the adaptive strategy still beats market orders on all four data
+  sets, with 45 to 70% of the gap the whole-book engine gave.
+* At 100 ms the two short tests cannot tell the gap from zero. The week still
+  can, at 30 to 40% of its earlier size.
+* The forecast is worth little. At 0 ms its value depends on the judgement
+  call, and at 100 ms it is negative on both symbols: resting an order because
+  of a forecast that is already stale is worse than having no forecast.
+
+With these fills the second tests (100 ms) on the BTCUSDT holdout and on
+ETHUSDT would not have passed, nor would the ETHUSDT forecast test. The
+pre-registered results stay on record as they were run, but the numbers to
+quote are the ones with the added fills. This is not a new test: all of the
+data had been looked at before. Table: `results/passive_fills/result.csv`.
+
+### Still wrong: what we take stays in the book
+
+The recorded book does not know about our orders. A parent worked in small
+pieces can take the same quote again at every update, while one market order
+for the whole parent has to walk up the book. That flatters the adaptive
+strategy too, in every engine here. A first check on one BTCUSDT and one
+ETHUSDT segment puts it at roughly 0.02 to 0.03 bps and 0.04 to 0.10 bps,
+depending on how fast quotes are assumed to refill. At 100 ms that is more
+than half of what was left on those segments. That is the next change.
 
 ## How fast the edge decays with latency
 
@@ -301,7 +371,10 @@ The pre-registered tests only looked at 0 and 100 ms.
 `scripts/14_latency_decay.py` reruns the holdout procedure at 0, 10, 25, 50,
 100, 250 and 500 ms on the same BTCUSDT holdout and ETHUSDT test segments.
 None of the extra latencies were pre-registered, so this describes the curve
-rather than testing it. At 0 and 100 ms it reproduces the numbers above.
+rather than testing it. At 0 and 100 ms it reproduces the numbers above. It
+uses the original engine, so
+[the missing passive fills](#the-missing-passive-fills-post-hoc) are missing
+here as well and the levels are too high.
 
 ![shortfall saved vs latency](docs/latency_decay.png)
 
@@ -391,6 +464,7 @@ python scripts/15_latency_bump.py --per-parent results/latency/per_parent.csv   
 python scripts/16_multiday_test.py --raw-dir data/raw/multiday     # pre-registered one-week test
 python scripts/17_multiday_outliers.py                               # post-hoc outlier check
 python scripts/18_multiday_full_book.py --raw-dir data/raw/multiday  # the same week with the whole book
+python scripts/19_passive_fills.py --raw-dir data/raw --jobs 6      # all three tests with the missing passive fills
 
 # tests
 python -m pytest tests/ -q
@@ -460,7 +534,8 @@ priority:
   the unbiased queue-model assumption (we cannot observe who cancelled;
   "all cancels ahead" is optimistic, "all behind" is pessimistic; both
   extremes are in `execution/cancel_attribution.py` and the holdout result
-  holds under each);
+  holds under each; orders the market trades or quotes through are a separate
+  matter, see `execution/passive_fills.py`);
 * **late joins**: aggregate qty increases append at the back (FIFO), so they
   never improve our position;
 * **quote replacement**: cancelling and re-posting at a new price appends a
@@ -716,6 +791,7 @@ execution/queue_model.py  FIFO blocks, partial fills, pro-rata cancels
 execution/strategies.py   the four strategies
 execution/backtester.py   event-driven engine with latency semantics (frozen)
 execution/backtester_v2.py  the same engine with the snapshot and every level
+execution/passive_fills.py  backtester_v2 plus fills when the market moves through us
 analysis/metrics.py       markouts, shortfall, adverse selection, PnL
 analysis/experiments.py   sweeps, condition/alpha analyses, figures
 scripts/                  numbered one-step pipeline scripts
@@ -729,6 +805,7 @@ scripts/15_latency_bump.py    why the gap peaks at 25 ms (simulator artifact)
 scripts/16_multiday_test.py   pre-registered one-week test (holdout/MULTIDAY_PLAN.md)
 scripts/17_multiday_outliers.py  post-hoc: the parents behind the one failed test
 scripts/18_multiday_full_book.py  post-hoc: the same week with the whole book
+scripts/19_passive_fills.py   post-hoc: all three tests with the missing passive fills
 results/                  metrics CSVs + per-fill/per-parent ledgers
 results/live/             pooled live-data results and leakage checks
 reports/figures/          six diagnostic figures (live/ for the pooled run)
@@ -745,9 +822,9 @@ tests/                    unit + integration tests
   book between updates can only lose liquidity, so round trips under
   ~100 ms make market orders look slightly too expensive (see "Why the gap
   peaks at 25 ms").
-* Resting orders fill only on trades at exactly their own price, which
-  undercounts passive fills and flatters the adaptive strategy (see "The same
-  week with the whole book").
+* Except in "The missing passive fills", resting orders fill only on trades at
+  exactly their own price, which flatters the adaptive strategy. What our own
+  orders take is never removed from the recorded book, which flatters it too.
 * Fees use Binance spot VIP-0 rates (maker = taker = 10 bps); override with
   the `MAKER_FEE_BPS` / `TAKER_FEE_BPS` environment variables. Slippage from
   walking multiple levels is modeled from the reconstructed depth.
